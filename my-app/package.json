@@ -7,7 +7,8 @@
 		"dev": "next dev -p 7000",
 		"build": "next build",
 		"start": "next start -p 7000",
-		"lint": "eslint --fix"
+		"lint": "eslint --fix",
+		"postinstall": "node scripts/copy-ocr-assets.mjs"
 	},
 	"dependencies": {
 		"@heroui/react": "3.2.5",
@@ -15,14 +16,18 @@
 		"@react-aria/i18n": "^3.13.1",
 		"@react-aria/ssr": "^3.10.1",
 		"@react-aria/utils": "^3.34.1",
+		"@tesseract.js-data/eng": "^1.0.0",
 		"clsx": "2.1.1",
+		"diff": "^9.0.0",
 		"intl-messageformat": "10.7.16",
 		"next": "16.2.6",
 		"next-themes": "0.4.6",
+		"pdfjs-dist": "^6.3.289",
 		"react": "19.2.6",
 		"react-aria": "^3.52.1",
 		"react-aria-components": "^1.21.1",
-		"react-dom": "19.2.6"
+		"react-dom": "19.2.6",
+		"tesseract.js": "^7.0.0"
 	},
 	"devDependencies": {
 		"@eslint/compat": "1.2.8",
