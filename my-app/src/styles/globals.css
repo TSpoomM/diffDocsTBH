@@ -1,0 +1,185 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-plex-sans), var(--font-plex-thai), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+}
+
+html {
+  font-size: 17px;
+  scrollbar-gutter: stable;
+}
+
+body {
+  width: 100%;
+  min-width: 100%;
+  overflow-x: clip;
+}
+
+[data-slot="select-popover"] {
+  z-index: 40;
+}
+
+#app-popover-root [data-testid="underlay"] {
+  z-index: 30;
+}
+
+.toast {
+  border-width: 1px;
+  box-shadow: 0 18px 45px rgba(8, 40, 36, 0.16);
+}
+
+.toast__title {
+  font-weight: 700;
+}
+
+.toast__description {
+  color: currentColor;
+  opacity: 0.78;
+}
+
+.toast__indicator,
+.toast__close-button {
+  color: currentColor;
+}
+
+.scrollbar-hide {
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+.toast--default {
+  border-color: var(--separator);
+  background: var(--surface);
+  color: var(--surface-foreground);
+}
+
+.toast--accent {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.toast--success {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.toast--warning {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.toast--danger {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+@media (min-width: 768px) {
+  html {
+    font-size: 18px;
+  }
+}
+
+/*
+ * TBH theme. Overrides HeroUI's default tokens.
+ * Light values are scoped to the light selectors (and dark to the dark ones)
+ * so one does not leak into the other.
+ */
+:root,
+.light,
+.default,
+[data-theme="light"],
+[data-theme="default"] {
+  /* Teal accent (buttons, focus, links) */
+  --accent: #0f766e;
+  --accent-foreground: #ffffff;
+  --accent-hover: #0c625b;
+  --accent-soft: #cde8e4;
+
+  /* Logo green */
+  --brand: #02572b;
+  --brand-foreground: #ffffff;
+
+  /* Pale mint page background, white cards */
+  --background: #eaf3f1;
+  --foreground: #10231f;
+  --surface: #ffffff;
+  --surface-foreground: #10231f;
+  --muted: #55706a;
+  --border: #cfe0dc;
+  --separator: #cfe0dc;
+  --focus: #0f766e;
+  --link: #0c625b;
+
+  --success-soft: #cdeadb;
+  --warning-soft: #f6e3b4;
+  --danger-soft: #f6d2cd;
+
+  --field-background: #ffffff;
+  --field-border: #b9d3cd;
+  --field-border-hover: #7fb3aa;
+  --field-border-focus: #0f766e;
+  --field-border-width: 1px;
+  --radius: 0.75rem;
+
+  /* Sidebar stays dark teal in light mode for contrast with the page. */
+  --sidebar: #0b3d34;
+  --sidebar-foreground: #f1f8f6;
+  --sidebar-muted: #a6c9c2;
+  --sidebar-hover: rgba(255, 255, 255, 0.08);
+  --sidebar-active: #eaf3f1;
+  --sidebar-active-foreground: #0f766e;
+  --sidebar-border: rgba(255, 255, 255, 0.12);
+}
+
+.dark,
+[data-theme="dark"] {
+  --accent: #3fc1b3;
+  --accent-foreground: #04201c;
+  --accent-hover: #63d3c6;
+  --accent-soft: #123d38;
+
+  --brand: #4cc77f;
+  --brand-foreground: #04170d;
+
+  --background: #0a1917;
+  --foreground: #e9f5f2;
+  --surface: #10251f;
+  --surface-foreground: #e9f5f2;
+  --muted: #9fbfb8;
+  --border: #24504a;
+  --separator: #24504a;
+  --focus: #3fc1b3;
+  --link: #7ddbd0;
+
+  --success-soft: #14392a;
+  --warning-soft: #4a3c1d;
+  --danger-soft: #4b2b26;
+
+  --field-background: #0e2622;
+  --field-border: #2c6058;
+  --field-border-hover: #4a9a8f;
+  --field-border-focus: #3fc1b3;
+  --field-border-width: 1px;
+
+  --sidebar: #071411;
+  --sidebar-foreground: #e9f5f2;
+  --sidebar-muted: #86aaa3;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-active: #3fc1b3;
+  --sidebar-active-foreground: #04201c;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+}
