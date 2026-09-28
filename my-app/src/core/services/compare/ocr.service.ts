@@ -2,7 +2,7 @@ import type { Worker } from "tesseract.js";
 import type {
   OcrPageModel,
   OcrProgressModel,
-} from "@/src/core/models/compare/ocrPage.model";
+} from "@/core/models/compare/ocrPage.model";
 
 /** Browser-side OCR: renders PDF pages with pdf.js and reads them with Tesseract (English). */
 export class OcrService {

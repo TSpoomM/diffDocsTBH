@@ -1,10 +1,11 @@
-import { diffArrays, diffWords } from "diff";
-import type { OcrPageModel } from "@/src/core/models/compare/ocrPage.model";
+import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import type {
   DifferenceModel,
   PageResultModel,
   WordPartModel,
-} from "@/src/core/models/compare/pageResult.model";
+} from "@/core/models/compare/pageResult.model";
+
+import { diffArrays, diffWords } from "diff";
 
 type Line = { text: string; line: number };
 

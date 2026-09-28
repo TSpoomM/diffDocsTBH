@@ -1,12 +1,13 @@
 "use client";
 
-import { Component } from "react";
 import type {
   DifferenceKind,
   DifferenceModel,
   PageResultModel,
   WordPartModel,
-} from "@/src/core/models/compare/pageResult.model";
+} from "@/core/models/compare/pageResult.model";
+
+import { Component } from "react";
 
 type HighlightedTextProps = {
   parts: WordPartModel[];

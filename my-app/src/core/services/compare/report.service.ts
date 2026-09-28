@@ -1,4 +1,4 @@
-import type { PageResultModel } from "@/src/core/models/compare/pageResult.model";
+import type { PageResultModel } from "@/core/models/compare/pageResult.model";
 
 export class ReportService {
   toMarkdown(

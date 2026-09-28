@@ -2,14 +2,25 @@
 
 import type { ThemeProviderProps } from "next-themes";
 
-import * as React from "react";
-import { ThemeProvider as NextThemesProvider } from "next-themes";
+import { ThemeProvider } from "next-themes";
+import { Component, type ReactNode } from "react";
 
-export interface ProvidersProps {
-  children: React.ReactNode;
+import { Toast } from "@/components/ui";
+
+export type ProvidersProps = {
+  children: ReactNode;
   themeProps?: ThemeProviderProps;
-}
+};
 
-export function Providers({ children, themeProps }: ProvidersProps) {
-  return <NextThemesProvider {...themeProps}>{children}</NextThemesProvider>;
+export class Providers extends Component<ProvidersProps> {
+  render() {
+    const { children, themeProps } = this.props;
+
+    return (
+      <ThemeProvider {...themeProps}>
+        {children}
+        <Toast />
+      </ThemeProvider>
+    );
+  }
 }

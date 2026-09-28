@@ -1,14 +1,14 @@
 "use client";
 
+import type { PageResultModel } from "@/core/models/compare/pageResult.model";
+
 import { Component } from "react";
-import { Button } from "@/src/components/ui/button";
-import { PageHeader } from "@/src/components/layout/pageHeader";
-import { application } from "@/src/core/application";
-import type { PageResultModel } from "@/src/core/models/compare/pageResult.model";
-import { CompareService } from "@/src/core/services/compare/compare.service";
-import { downloadTextFile } from "@/src/lib/download";
-import { FilePicker } from "@/src/components/compare/filePicker";
-import { PageDifferences } from "@/src/components/compare/pageDifferences";
+
+import { FilePicker } from "@/components/compare/filePicker";
+import { PageDifferences } from "@/components/compare/pageDifferences";
+import { Button } from "@/components/ui";
+import { CompareService } from "@/core/services/compare/compare.service";
+import { downloadTextFile } from "@/lib/download";
 
 type ComparePageState = {
   mainFile: File | null;
@@ -95,8 +95,8 @@ class ComparePage extends Component<object, ComparePageState> {
     );
     const summary =
       total === 0
-        ? "No differences found."
-        : `${total} difference${total > 1 ? "s" : ""} on ${withDifferences.length} of ${results.length} page${results.length > 1 ? "s" : ""}.`;
+        ? "ไม่พบความแตกต่าง"
+        : `พบ ${total} จุดที่ต่างกัน ใน ${withDifferences.length} จาก ${results.length} หน้า`;
 
     return (
       <div className="flex flex-col gap-4">
@@ -104,13 +104,13 @@ class ComparePage extends Component<object, ComparePageState> {
           <p className="font-semibold">{summary}</p>
           {total > 0 ? (
             <Button variant="secondary" onPress={this.downloadReport}>
-              Download report (.md)
+              ดาวน์โหลดรายงาน (.md)
             </Button>
           ) : null}
         </div>
         <p className="text-xs text-muted">
-          Pages are matched by number (page N vs page N). OCR can misread
-          characters, so check flagged items against the scans.
+          จับคู่หน้าตามลำดับ (หน้า N เทียบกับหน้า N) OCR อาจอ่านตัวอักษรผิดได้
+          ควรตรวจสอบรายการที่ถูกทำเครื่องหมายกับไฟล์สแกนต้นฉบับอีกครั้ง
         </p>
         {withDifferences.map((result) => (
           <PageDifferences key={result.page} result={result} />
@@ -120,28 +120,31 @@ class ComparePage extends Component<object, ComparePageState> {
   }
 
   render() {
-    const page = application.pages.getRequired("compare");
     const { mainFile, otherFile, isBusy, status, error, results } = this.state;
 
     return (
-      <div className="flex w-full flex-col gap-6 py-6">
-        <PageHeader page={page} />
-
-        <p className="text-muted">
-          OCR (English) runs locally in your browser. Files are never uploaded.
-        </p>
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-10 sm:px-6">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">
+            เปรียบเทียบเอกสาร
+          </h1>
+          <p className="mt-1 text-muted">
+            OCR (ภาษาอังกฤษ) ทำงานในเบราว์เซอร์ของคุณเอง
+            ไฟล์จะไม่ถูกอัปโหลดไปที่ใด
+          </p>
+        </div>
 
         <div className="flex flex-col gap-4 md:flex-row">
           <FilePicker
             disabled={isBusy}
             file={mainFile}
-            label="Main file (reference)"
+            label="ไฟล์หลัก (ต้นฉบับ)"
             onChange={this.setMainFile}
           />
           <FilePicker
             disabled={isBusy}
             file={otherFile}
-            label="File to compare"
+            label="ไฟล์ที่ต้องการเทียบ"
             onChange={this.setOtherFile}
           />
         </div>
@@ -152,12 +155,12 @@ class ComparePage extends Component<object, ComparePageState> {
             variant="primary"
             onPress={this.run}
           >
-            {isBusy ? "Working…" : "Compare"}
+            {isBusy ? "กำลังทำงาน…" : "เปรียบเทียบ"}
           </Button>
           {status ? <span className="text-sm text-muted">{status}</span> : null}
         </div>
 
-        {error ? <p className="text-danger">Error: {error}</p> : null}
+        {error ? <p className="text-danger">ข้อผิดพลาด: {error}</p> : null}
         {results ? this.renderResults(results) : null}
       </div>
     );

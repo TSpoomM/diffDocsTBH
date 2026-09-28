@@ -1,59 +1,44 @@
-import "@/src/styles/globals.css";
-import { Metadata, Viewport } from "next";
-import clsx from "clsx";
+import type { Metadata, Viewport } from "next";
+import type { ReactNode } from "react";
 
-import { Providers } from "./providers";
-
-import { siteConfig } from "@/src/config/site";
-import { fontVariables } from "@/src/config/fonts";
-import { Sidebar } from "@/src/components/layout/sidebar";
-import { SelectScrollLockGuard } from "@/src/components/ui/selectScrollLockGuard";
-import { Toast } from "@/src/components/ui/toast";
+import { Providers } from "@/app/providers";
+import { Navbar } from "@/components/layout/navbar";
+import "@/styles/globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: siteConfig.name,
-    template: `%s - ${siteConfig.name}`,
+    default: "Compile Docs",
+    template: "%s | Compile Docs",
   },
-  description: siteConfig.description,
-  icons: {
-    icon: "/favicon.ico",
-  },
+  description: "Compile Docs application",
+  icons: { icon: "/Logo.png" },
 };
 
 export const viewport: Viewport = {
+  colorScheme: "light dark",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "white" },
-    { media: "(prefers-color-scheme: dark)", color: "black" },
+    { media: "(prefers-color-scheme: light)", color: "#f7faf8" },
+    { media: "(prefers-color-scheme: dark)", color: "#071512" },
   ],
 };
 
+// App Router layouts are server entry points; keeping this adapter functional
+// preserves metadata and Server Component support. Application UI uses classes.
 export default function RootLayout({
   children,
-}: {
-  children: React.ReactNode;
-}) {
+}: Readonly<{ children: ReactNode }>) {
   return (
-    <html suppressHydrationWarning className={fontVariables} lang="en">
-      <head />
-      <body
-        className={clsx(
-          "min-h-screen text-foreground bg-background font-sans antialiased",
-        )}
-      >
-        <Providers themeProps={{ attribute: "class", defaultTheme: "light" }}>
-          <div className="relative flex min-h-screen flex-col lg:flex-row">
-            <SelectScrollLockGuard />
-            <Sidebar />
-            <main className="flex min-w-0 flex-1">
-              <div className="mx-auto flex w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
-                {children}
-              </div>
-            </main>
-          </div>
-          {/* Outside the flex row so popovers are not laid out as a zero-width column. */}
-          <div id="app-popover-root" className="relative z-50" />
-          <Toast />
+    <html suppressHydrationWarning lang="th">
+      <body className="min-h-screen bg-background text-foreground antialiased">
+        <Providers
+          themeProps={{
+            attribute: "class",
+            defaultTheme: "light",
+            enableSystem: false,
+          }}
+        >
+          <Navbar />
+          <main className="min-h-[calc(100vh-4rem)]">{children}</main>
         </Providers>
       </body>
     </html>

@@ -1,32 +1,32 @@
 "use client";
 
-import { Component, type ReactNode } from "react";
-import { Modal as HeroModal } from "@heroui/react";
 import type { ModalContainerProps } from "@heroui/react";
 
+import { Modal as HeroModal } from "@heroui/react";
+import { Component, type ReactNode } from "react";
+
 export type ModalProps = {
-  isOpen: boolean;
-  onOpenChange: (isOpen: boolean) => void;
-  title?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
-  size?: ModalContainerProps["size"];
-  placement?: ModalContainerProps["placement"];
-  /** Close when clicking outside the dialog. */
   isDismissable?: boolean;
+  isOpen: boolean;
+  placement?: ModalContainerProps["placement"];
+  size?: ModalContainerProps["size"];
+  title?: ReactNode;
+  onOpenChange: (isOpen: boolean) => void;
 };
 
 export class Modal extends Component<ModalProps> {
   render() {
     const {
-      isOpen,
-      onOpenChange,
-      title,
       children,
       footer,
-      size,
-      placement,
       isDismissable = true,
+      isOpen,
+      onOpenChange,
+      placement,
+      size,
+      title,
     } = this.props;
 
     return (

@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import type { LanguageMode } from "@/src/lib/navigation";
+import type { LanguageMode } from "@/lib/navigation";
 
-const languageStorageKey = "compile-docs-language";
+import { useCallback, useEffect, useState } from "react";
+
+const languageStorageKey = "rmss-language";
 const defaultLanguage: LanguageMode = "th";
 
 export function useLanguagePreference() {
@@ -20,6 +21,7 @@ export function useLanguagePreference() {
 
     if (savedLanguage === "th" || savedLanguage === "en") {
       setLanguage(savedLanguage);
+
       return;
     }
 

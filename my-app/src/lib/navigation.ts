@@ -1,13 +1,18 @@
-import { FileDiff, FlaskConical } from "lucide-react";
+import { FlaskConical, Home, ScanSearch } from "lucide-react";
 
 export type LanguageMode = "th" | "en";
 
 export const navIcons = {
-  "/compare": FileDiff,
+  "/": Home,
+  "/compare": ScanSearch,
   "/sandbox": FlaskConical,
 };
 
 export const navLabels: Record<string, Record<LanguageMode, string>> = {
+  "/": {
+    th: "หน้าแรก",
+    en: "Home",
+  },
   "/compare": {
     th: "เปรียบเทียบเอกสาร",
     en: "Compare",
@@ -19,10 +24,6 @@ export const navLabels: Record<string, Record<LanguageMode, string>> = {
 };
 
 export const navGroupLabels: Record<string, Record<LanguageMode, string>> = {
-  main: {
-    th: "เมนูหลัก",
-    en: "Main",
-  },
   tools: {
     th: "เครื่องมือ",
     en: "Tools",

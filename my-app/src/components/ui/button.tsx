@@ -1,22 +1,21 @@
 "use client";
 
-import { Component, type ReactNode } from "react";
-import { Button as HeroButton, ButtonRoot } from "@heroui/react";
-import type { ButtonProps as HeroButtonProps, ButtonRootProps } from "@heroui/react";
-import clsx from "clsx";
-import { borderClassNames, type BorderProps } from "@/src/lib/borderStyles";
+import type { ButtonProps as HeroButtonProps } from "@heroui/react";
 
-export type ButtonProps = Omit<HeroButtonProps, "children" | "title"> &
+import { Button as HeroButton } from "@heroui/react";
+import clsx from "clsx";
+import { Component, type ReactNode } from "react";
+
+import { borderClassNames, type BorderProps } from "@/lib/borderStyles";
+
+export type ButtonProps = Omit<HeroButtonProps, "children"> &
   BorderProps & {
-  children?: ReactNode;
-  endContent?: ReactNode;
-  startContent?: ReactNode;
-  title?: ReactNode;
-};
+    children?: ReactNode;
+    endContent?: ReactNode;
+    startContent?: ReactNode;
+  };
 
 export class Button extends Component<ButtonProps> {
-  static readonly Root = ButtonRoot;
-
   render() {
     const {
       bordered,
@@ -27,7 +26,6 @@ export class Button extends Component<ButtonProps> {
       className,
       endContent,
       startContent,
-      title,
       variant = "secondary",
       ...props
     } = this.props;
@@ -35,22 +33,22 @@ export class Button extends Component<ButtonProps> {
     return (
       <HeroButton
         className={clsx(
-          "text-base font-medium transition-transform",
-          bordered || borderColor || borderWidth || borderRadius
-            ? borderClassNames({ bordered, borderColor, borderRadius, borderWidth })
-            : null,
+          "font-medium",
+          borderClassNames({
+            bordered,
+            borderColor,
+            borderRadius,
+            borderWidth,
+          }),
           className,
         )}
         variant={variant}
         {...props}
       >
         {startContent}
-        {children ?? title}
+        {children}
         {endContent}
       </HeroButton>
     );
   }
 }
-
-export { ButtonRoot };
-export type { ButtonRootProps };

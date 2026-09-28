@@ -1,4 +1,5 @@
-import type { PageResultModel } from "@/src/core/models/compare/pageResult.model";
+import type { PageResultModel } from "@/core/models/compare/pageResult.model";
+
 import { ComparerService } from "./comparer.service";
 import { OcrService } from "./ocr.service";
 import { ReportService } from "./report.service";

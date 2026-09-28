@@ -3,12 +3,9 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@theme inline {
-  --font-sans: var(--font-plex-sans), var(--font-plex-thai), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
-
-  --color-brand: var(--brand);
-  --color-brand-foreground: var(--brand-foreground);
+@theme {
+  --font-sans: "font", sans-serif;
+  --font-mono: "monospace", monospace;
 }
 
 html {
@@ -32,7 +29,7 @@ body {
 
 .toast {
   border-width: 1px;
-  box-shadow: 0 18px 45px rgba(8, 40, 36, 0.16);
+  box-shadow: 0 18px 45px rgba(15, 36, 23, 0.16);
 }
 
 .toast__title {
@@ -93,93 +90,116 @@ body {
   }
 }
 
-/*
- * TBH theme. Overrides HeroUI's default tokens.
- * Light values are scoped to the light selectors (and dark to the dark ones)
- * so one does not leak into the other.
- */
 :root,
 .light,
 .default,
 [data-theme="light"],
 [data-theme="default"] {
-  /* Teal accent (buttons, focus, links) */
-  --accent: #0f766e;
-  --accent-foreground: #ffffff;
-  --accent-hover: #0c625b;
-  --accent-soft: #cde8e4;
-
-  /* Logo green */
-  --brand: #02572b;
-  --brand-foreground: #ffffff;
-
-  /* Pale mint page background, white cards */
-  --background: #eaf3f1;
-  --foreground: #10231f;
+  --background: #f7faf8;
+  --foreground: #10251a;
   --surface: #ffffff;
-  --surface-foreground: #10231f;
-  --muted: #55706a;
-  --border: #cfe0dc;
-  --separator: #cfe0dc;
-  --focus: #0f766e;
-  --link: #0c625b;
-
-  --success-soft: #cdeadb;
-  --warning-soft: #f6e3b4;
-  --danger-soft: #f6d2cd;
-
+  --surface-foreground: #10251a;
+  --surface-secondary: #f0f7f2;
+  --surface-secondary-foreground: #163522;
+  --surface-tertiary: #e3f0e7;
+  --surface-tertiary-foreground: #163522;
+  --overlay: #ffffff;
+  --overlay-foreground: #10251a;
+  --muted: #587064;
+  --default: #edf5ef;
+  --default-foreground: #173723;
+  --default-hover: #deece2;
+  --accent: #005b32;
+  --accent-foreground: #ffffff;
+  --accent-hover: #004827;
+  --accent-soft: #dcefe3;
+  --success: #187443;
+  --success-foreground: #ffffff;
+  --success-hover: #0f5d34;
+  --success-soft: #ddf1e4;
+  --warning: #b86b00;
+  --warning-foreground: #ffffff;
+  --warning-hover: #925400;
+  --warning-soft: #f4dfaa;
+  --danger: #c7352d;
+  --danger-foreground: #ffffff;
+  --danger-hover: #9e2822;
+  --danger-soft: #f4ccc4;
   --field-background: #ffffff;
-  --field-border: #b9d3cd;
-  --field-border-hover: #7fb3aa;
-  --field-border-focus: #0f766e;
+  --field-foreground: #10251a;
+  --field-placeholder: #71847a;
+  --field-border: #bfd2c5;
+  --field-border-hover: #739b82;
+  --field-border-focus: #005b32;
   --field-border-width: 1px;
-  --radius: 0.75rem;
-
-  /* Sidebar stays dark teal in light mode for contrast with the page. */
-  --sidebar: #0b3d34;
-  --sidebar-foreground: #f1f8f6;
-  --sidebar-muted: #a6c9c2;
+  --separator: #d7e4da;
+  --focus: #005b32;
+  --link: #005b32;
+  --sidebar: #073d25;
+  --sidebar-foreground: #f7fcf8;
+  --sidebar-muted: #b8d0c0;
   --sidebar-hover: rgba(255, 255, 255, 0.08);
-  --sidebar-active: #eaf3f1;
-  --sidebar-active-foreground: #0f766e;
+  --sidebar-active: #ffffff;
+  --sidebar-active-foreground: #005b32;
   --sidebar-border: rgba(255, 255, 255, 0.12);
 }
 
 .dark,
 [data-theme="dark"] {
-  --accent: #3fc1b3;
-  --accent-foreground: #04201c;
-  --accent-hover: #63d3c6;
-  --accent-soft: #123d38;
-
-  --brand: #4cc77f;
-  --brand-foreground: #04170d;
-
-  --background: #0a1917;
-  --foreground: #e9f5f2;
-  --surface: #10251f;
-  --surface-foreground: #e9f5f2;
-  --muted: #9fbfb8;
-  --border: #24504a;
-  --separator: #24504a;
-  --focus: #3fc1b3;
-  --link: #7ddbd0;
-
-  --success-soft: #14392a;
-  --warning-soft: #4a3c1d;
-  --danger-soft: #4b2b26;
-
-  --field-background: #0e2622;
-  --field-border: #2c6058;
-  --field-border-hover: #4a9a8f;
-  --field-border-focus: #3fc1b3;
+  --background: #071512;
+  --foreground: #eef8f1;
+  --surface: #0d211b;
+  --surface-foreground: #eef8f1;
+  --surface-secondary: #10271f;
+  --surface-secondary-foreground: #eef8f1;
+  --surface-tertiary: #15372a;
+  --surface-tertiary-foreground: #eef8f1;
+  --overlay: #102820;
+  --overlay-foreground: #eef8f1;
+  --muted: #a7c5b0;
+  --default: #132c23;
+  --default-foreground: #eef8f1;
+  --default-hover: #1a3a2d;
+  --accent: #63d68a;
+  --accent-foreground: #06140e;
+  --accent-hover: #82e8a5;
+  --accent-soft: #153f29;
+  --success: #52c979;
+  --success-foreground: #06140e;
+  --success-hover: #78dda0;
+  --success-soft: #153b28;
+  --warning: #d2aa63;
+  --warning-foreground: #211708;
+  --warning-hover: #e2bc78;
+  --warning-soft: #4f3f20;
+  --danger: #d98272;
+  --danger-foreground: #260c08;
+  --danger-hover: #e79a8c;
+  --danger-soft: #4d2d27;
+  --field-background: #0f281f;
+  --field-foreground: #eef8f1;
+  --field-placeholder: #9ab8a5;
+  --field-border: #2f6a4c;
+  --field-border-hover: #54a873;
+  --field-border-focus: #63d68a;
   --field-border-width: 1px;
-
-  --sidebar: #071411;
-  --sidebar-foreground: #e9f5f2;
-  --sidebar-muted: #86aaa3;
+  --separator: #285940;
+  --focus: #63d68a;
+  --link: #8eecad;
+  --sidebar: #0a1c16;
+  --sidebar-foreground: #eef8f1;
+  --sidebar-muted: #8fb09a;
   --sidebar-hover: rgba(255, 255, 255, 0.06);
-  --sidebar-active: #3fc1b3;
-  --sidebar-active-foreground: #04201c;
+  --sidebar-active: #63d68a;
+  --sidebar-active-foreground: #06140e;
   --sidebar-border: rgba(255, 255, 255, 0.1);
+}
+
+@keyframes filter-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
 }

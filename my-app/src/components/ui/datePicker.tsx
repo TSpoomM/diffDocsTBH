@@ -1,6 +1,7 @@
 "use client";
 
-import { Component, type ReactNode } from "react";
+import type { DateValue } from "react-aria-components";
+
 import {
   Calendar,
   DateField,
@@ -9,31 +10,32 @@ import {
   FieldError,
   Label,
 } from "@heroui/react";
-import type { DateValue } from "react-aria-components";
+import { Component, type ReactNode } from "react";
 
 export type DatePickerProps = {
-  label?: ReactNode;
+  className?: string;
+  defaultValue?: DateValue | null;
   description?: ReactNode;
   errorMessage?: ReactNode;
+  isDisabled?: boolean;
+  isInvalid?: boolean;
+  isRequired?: boolean;
+  label?: ReactNode;
+  maxValue?: DateValue | null;
+  minValue?: DateValue | null;
   name?: string;
   value?: DateValue | null;
-  defaultValue?: DateValue | null;
   onChange?: (value: DateValue | null) => void;
-  minValue?: DateValue | null;
-  maxValue?: DateValue | null;
-  isDisabled?: boolean;
-  isRequired?: boolean;
-  isInvalid?: boolean;
-  className?: string;
 };
 
 export class DatePicker extends Component<DatePickerProps> {
   render() {
-    const { label, description, errorMessage, ...props } = this.props;
+    const { description, errorMessage, label, ...props } = this.props;
+    const calendarLabel = typeof label === "string" ? label : "Choose date";
 
     return (
       <HeroDatePicker {...props}>
-        {label ? <Label className="text-base font-medium">{label}</Label> : null}
+        {label ? <Label>{label}</Label> : null}
         <DateField.Group fullWidth>
           <DateField.Input>
             {(segment) => <DateField.Segment segment={segment} />}
@@ -44,14 +46,10 @@ export class DatePicker extends Component<DatePickerProps> {
             </HeroDatePicker.Trigger>
           </DateField.Suffix>
         </DateField.Group>
-        {description ? (
-          <Description className="text-base text-muted">{description}</Description>
-        ) : null}
-        {errorMessage ? (
-          <FieldError className="text-base text-danger">{errorMessage}</FieldError>
-        ) : null}
+        {description ? <Description>{description}</Description> : null}
+        {errorMessage ? <FieldError>{errorMessage}</FieldError> : null}
         <HeroDatePicker.Popover>
-          <Calendar aria-label={typeof label === "string" ? label : "Date"}>
+          <Calendar aria-label={calendarLabel}>
             <Calendar.Header>
               <Calendar.NavButton slot="previous" />
               <Calendar.Heading />

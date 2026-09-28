@@ -1,5 +1,14 @@
-import { application } from "@/src/core/application";
+export type NavItem = {
+  href: string;
+  isExternal?: boolean;
+  label: string;
+};
 
-export const siteConfig = application.siteConfig.toJSON();
-
-export type SiteConfig = typeof siteConfig;
+export const siteConfig = {
+  name: "Compile Docs",
+  navItems: [
+    { href: "/", label: "Home" },
+    { href: "/compare", label: "Compare" },
+    { href: "/sandbox", label: "Sandbox" },
+  ] satisfies NavItem[],
+};
