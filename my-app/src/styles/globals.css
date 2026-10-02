@@ -3,8 +3,56 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@font-face {
+  font-family: "IBM Plex Sans Thai";
+  src: url("/font/IBMPlexSansThai-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Thai";
+  src: url("/font/IBMPlexSansThai-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Thai";
+  src: url("/font/IBMPlexSansThai-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/font/IBMPlexSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/font/IBMPlexSans-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/font/IBMPlexSans-BoldItalic.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
 @theme {
-  --font-sans: "font", sans-serif;
+  --font-sans: "IBM Plex Sans Thai", "IBM Plex Sans", sans-serif;
   --font-mono: "monospace", monospace;
 }
 
@@ -17,6 +65,7 @@ body {
   width: 100%;
   min-width: 100%;
   overflow-x: clip;
+  font-family: var(--font-sans);
 }
 
 [data-slot="select-popover"] {

@@ -2,15 +2,20 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Component } from "react";
 
 import { siteConfig, type NavItem } from "@/config/site";
+
+type NavbarProps = {
+  pathname: string;
+};
 
 type NavbarState = {
   isMenuOpen: boolean;
 };
 
-export class Navbar extends Component<object, NavbarState> {
+class NavbarBase extends Component<NavbarProps, NavbarState> {
   state: NavbarState = {
     isMenuOpen: false,
   };
@@ -21,9 +26,23 @@ export class Navbar extends Component<object, NavbarState> {
 
   private closeMenu = () => this.setState({ isMenuOpen: false });
 
+  private isActive(item: NavItem) {
+    const { pathname } = this.props;
+
+    if (item.href === "/") {
+      return pathname === "/";
+    }
+
+    return pathname === item.href || pathname.startsWith(`${item.href}/`);
+  }
+
   private renderItem(item: NavItem) {
-    const className =
-      "text-sm font-medium text-muted transition-colors hover:text-foreground";
+    const isActive = !item.isExternal && this.isActive(item);
+    const className = `rounded-full px-3 py-1.5 text-base font-medium transition-colors ${
+      isActive
+        ? "bg-accent-soft text-accent font-semibold"
+        : "text-muted hover:text-foreground"
+    }`;
 
     if (item.isExternal) {
       return (
@@ -40,7 +59,12 @@ export class Navbar extends Component<object, NavbarState> {
     }
 
     return (
-      <Link className={className} href={item.href} onClick={this.closeMenu}>
+      <Link
+        aria-current={isActive ? "page" : undefined}
+        className={className}
+        href={item.href}
+        onClick={this.closeMenu}
+      >
         {item.label}
       </Link>
     );
@@ -51,23 +75,23 @@ export class Navbar extends Component<object, NavbarState> {
 
     return (
       <nav className="sticky top-0 z-40 border-b border-separator bg-surface/95 shadow-[0_1px_12px_rgba(0,91,50,0.06)] backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-23 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link
-            className="flex items-center gap-2.5 text-base font-semibold"
+            className="flex items-center gap-3 text-xl font-semibold ml-10"
             href="/"
           >
             <Image
               priority
               alt="TBH"
-              className="size-9 object-contain"
-              height={36}
+              className="size-11 object-contain"
+              height={44}
               src="/Logo.png"
-              width={36}
+              width={44}
             />
             <span>{siteConfig.name}</span>
           </Link>
 
-          <div className="hidden items-center gap-6 sm:flex">
+          <div className="hidden items-center gap-2 sm:flex">
             {siteConfig.navItems.map((item) => (
               <span key={item.href}>{this.renderItem(item)}</span>
             ))}
@@ -83,26 +107,23 @@ export class Navbar extends Component<object, NavbarState> {
             onClick={this.toggleMenu}
           >
             <span
-              className={`absolute left-2.5 top-3.5 h-0.5 w-5 bg-current transition-transform ${
-                isMenuOpen ? "translate-y-1.5 rotate-45" : ""
-              }`}
+              className={`absolute left-2.5 top-3.5 h-0.5 w-5 bg-current transition-transform ${isMenuOpen ? "translate-y-1.5 rotate-45" : ""
+                }`}
             />
             <span
-              className={`absolute left-2.5 top-5 h-0.5 w-5 bg-current transition-opacity ${
-                isMenuOpen ? "opacity-0" : ""
-              }`}
+              className={`absolute left-2.5 top-5 h-0.5 w-5 bg-current transition-opacity ${isMenuOpen ? "opacity-0" : ""
+                }`}
             />
             <span
-              className={`absolute left-2.5 top-6.5 h-0.5 w-5 bg-current transition-transform ${
-                isMenuOpen ? "-translate-y-1.5 -rotate-45" : ""
-              }`}
+              className={`absolute left-2.5 top-6.5 h-0.5 w-5 bg-current transition-transform ${isMenuOpen ? "-translate-y-1.5 -rotate-45" : ""
+                }`}
             />
           </button>
         </div>
 
         {isMenuOpen ? (
           <div className="border-t border-separator px-4 py-4 sm:hidden">
-            <div className="mx-auto flex max-w-6xl flex-col gap-4">
+            <div className="mx-auto flex max-w-6xl flex-col items-start gap-2">
               {siteConfig.navItems.map((item) => (
                 <span key={item.href}>{this.renderItem(item)}</span>
               ))}
@@ -112,4 +133,10 @@ export class Navbar extends Component<object, NavbarState> {
       </nav>
     );
   }
+}
+
+export function Navbar() {
+  const pathname = usePathname();
+
+  return <NavbarBase pathname={pathname} />;
 }
