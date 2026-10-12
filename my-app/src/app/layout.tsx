@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 
 import { Providers } from "@/app/providers";
 import { Navbar } from "@/components/layout/navbar";
+import { SessionActivity } from "@/components/layout/sessionActivity";
+import { basePathService } from "@/core/services/client/basePath.service";
 import "@/styles/globals.css";
 
 export const metadata: Metadata = {
@@ -11,7 +13,7 @@ export const metadata: Metadata = {
     template: "%s | Compile Docs",
   },
   description: "Compile Docs application",
-  icons: { icon: "/Logo.png" },
+  icons: { icon: basePathService.withBasePath("/Logo.png") },
 };
 
 export const viewport: Viewport = {
@@ -38,6 +40,7 @@ export default function RootLayout({
           }}
         >
           <Navbar />
+          <SessionActivity />
           <main className="min-h-[calc(100vh-4rem)]">{children}</main>
         </Providers>
       </body>

@@ -1,5 +1,5 @@
-import { adminAuthService } from "@/src/lib/server/adminAuth";
-import { employeeService } from "@/src/core/services/server/employee.service";
+import { adminAuthService } from "@/lib/server/adminAuth";
+import { employeeService } from "@/core/services/server/employee.service";
 
 export const runtime = "nodejs";
 

@@ -6,8 +6,10 @@ import { Component } from "react";
 
 import { FilePicker } from "@/components/compare/filePicker";
 import { PageDifferences } from "@/components/compare/pageDifferences";
-import { Button } from "@/components/ui";
+import { PdfMarkupEditor } from "@/components/compare/pdfMarkupEditor";
+import { Alert, Button } from "@/components/ui";
 import { CompareService } from "@/core/services/compare/compare.service";
+import { sessionApiService } from "@/core/services/client/session-api.service";
 import { downloadTextFile } from "@/lib/download";
 
 type ComparePageState = {
@@ -23,6 +25,7 @@ type ComparePageState = {
 
 class ComparePage extends Component<object, ComparePageState> {
   private readonly service = new CompareService();
+  private sessionTimer: ReturnType<typeof setInterval> | null = null;
 
   state: ComparePageState = {
     mainFile: null,
@@ -35,15 +38,16 @@ class ComparePage extends Component<object, ComparePageState> {
   };
 
   componentWillUnmount() {
+    if (this.sessionTimer) clearInterval(this.sessionTimer);
     void this.service.cancel();
   }
 
   private setMainFile = (mainFile: File | null) => {
-    this.setState({ mainFile });
+    this.setState({ mainFile, results: null, comparedNames: { main: "", other: "" }, error: "", status: "" });
   };
 
   private setOtherFile = (otherFile: File | null) => {
-    this.setState({ otherFile });
+    this.setState({ otherFile, results: null, comparedNames: { main: "", other: "" }, error: "", status: "" });
   };
 
   private run = async () => {
@@ -57,6 +61,11 @@ class ComparePage extends Component<object, ComparePageState> {
       results: null,
       comparedNames: { main: mainFile.name, other: otherFile.name },
     });
+    this.sessionTimer = setInterval(() => {
+      void sessionApiService.getSession({ fresh: true }).catch(() => {
+        // The server keeps the existing expiry when the renewal fails.
+      });
+    }, 5 * 60 * 1000);
 
     try {
       const results = await this.service.compare(
@@ -71,6 +80,8 @@ class ComparePage extends Component<object, ComparePageState> {
         error: error instanceof Error ? error.message : String(error),
       });
     } finally {
+      if (this.sessionTimer) clearInterval(this.sessionTimer);
+      this.sessionTimer = null;
       this.setState({ isBusy: false, status: "" });
     }
   };
@@ -123,7 +134,7 @@ class ComparePage extends Component<object, ComparePageState> {
     const { mainFile, otherFile, isBusy, status, error, results } = this.state;
 
     return (
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-10 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6 px-4 py-10 sm:px-6">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">
             เปรียบเทียบเอกสาร
@@ -160,7 +171,8 @@ class ComparePage extends Component<object, ComparePageState> {
           {status ? <span className="text-sm text-muted">{status}</span> : null}
         </div>
 
-        {error ? <p className="text-danger">ข้อผิดพลาด: {error}</p> : null}
+        {error ? <Alert status="danger">ข้อผิดพลาด: {error}</Alert> : null}
+        {results && mainFile && otherFile ? <PdfMarkupEditor mainFile={mainFile} file={otherFile} results={results} /> : null}
         {results ? this.renderResults(results) : null}
       </div>
     );

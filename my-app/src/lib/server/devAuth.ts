@@ -1,7 +1,6 @@
-import type { HrkpisSession } from "@/src/core/models/auth";
+import type { HrkpisSession } from "@/core/models/auth";
 
-export const isDevAuthBypassEnabled =
-  process.env.NODE_ENV === "development" && process.env.DEV_AUTH_BYPASS === "true";
+export const isDevAuthBypassEnabled = process.env.NODE_ENV === "development" && process.env.DEV_AUTH_BYPASS === "true";
 
 const DEV_AUTH_EMP_ID = process.env.DEV_AUTH_EMP_ID?.trim() || "88888";
 

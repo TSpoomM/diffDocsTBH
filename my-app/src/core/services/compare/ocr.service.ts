@@ -1,7 +1,9 @@
-import type { Worker } from "tesseract.js";
+import type { Bbox, Worker } from "tesseract.js";
+import { basePathService } from "@/core/services/client/basePath.service";
 import type {
   OcrPageModel,
   OcrProgressModel,
+  OcrLineModel,
 } from "@/core/models/compare/ocrPage.model";
 
 /** Browser-side OCR: renders PDF pages with pdf.js and reads them with Tesseract (English). */
@@ -46,47 +48,64 @@ export class OcrService {
     ).toString();
 
     const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
-    const doc = await task.promise;
     const pages: OcrPageModel[] = [];
 
     try {
+      const doc = await task.promise;
       for (let n = 1; n <= doc.numPages; n++) {
         onProgress({ page: n, totalPages: doc.numPages, status: "rendering" });
 
         const page = await doc.getPage(n);
-        const viewport = page.getViewport({ scale: OcrService.RENDER_SCALE });
         const canvas = document.createElement("canvas");
+        try {
+          const viewport = page.getViewport({ scale: OcrService.RENDER_SCALE });
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          await page.render({ canvas, viewport }).promise;
 
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        await page.render({ canvas, viewport }).promise;
+          onProgress({
+            page: n,
+            totalPages: doc.numPages,
+            status: "recognizing",
+          });
 
-        onProgress({
-          page: n,
-          totalPages: doc.numPages,
-          status: "recognizing",
-        });
-
-        const { data } = await worker.recognize(canvas);
-
-        pages.push({ page: n, text: data.text, confidence: data.confidence });
-
-        canvas.width = 0;
-        canvas.height = 0;
-        page.cleanup();
+          const { data } = await worker.recognize(canvas, {}, { blocks: true });
+          const rect = (box: Bbox) => ({
+            x: box.x0 / canvas.width, y: box.y0 / canvas.height,
+            width: (box.x1 - box.x0) / canvas.width,
+            height: (box.y1 - box.y0) / canvas.height,
+          });
+          const lines: OcrLineModel[] = (data.blocks ?? []).flatMap((block) =>
+            block.paragraphs.flatMap((paragraph) => paragraph.lines.map((line) => {
+              let text = "";
+              const words = line.words.filter((word) => word.text.trim()).map((word) => {
+                if (text) text += " ";
+                const start = text.length;
+                text += word.text.trim();
+                return { text: word.text.trim(), start, end: text.length, rect: rect(word.bbox) };
+              });
+              return { text, words, rect: rect(line.bbox) };
+            })),
+          ).filter((line) => line.text);
+          pages.push({ page: n, text: lines.length ? lines.map((line) => line.text).join("\n") : data.text,
+            confidence: data.confidence, lines });
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+          page.cleanup();
+        }
       }
+      return pages;
     } finally {
       await task.destroy();
     }
-
-    return pages;
   }
 
   // Everything is served from /public/tesseract (see scripts/copy-ocr-assets.mjs)
   // so documents and models never leave the machine.
   private static assetUrl(path: string): string {
     return new URL(
-      `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/tesseract/${path}`,
+      basePathService.withBasePath(`/tesseract/${path}`),
       window.location.origin,
     ).href;
   }

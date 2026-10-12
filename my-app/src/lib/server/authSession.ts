@@ -3,7 +3,7 @@
 // for how the two are combined.
 import { createHmac, timingSafeEqual } from "crypto";
 import type { NextResponse } from "next/server";
-import { APP_SESSION_COOKIE_NAME } from "@/src/lib/server/sessionCookieNames";
+import { APP_SESSION_COOKIE_NAME } from "./sessionCookieNames";
 
 export type AppSessionPayload = { userInv: string; empId?: string };
 

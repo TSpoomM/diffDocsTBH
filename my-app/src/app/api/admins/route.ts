@@ -1,6 +1,7 @@
-import { ZodError } from "zod";
-import { adminService } from "@/src/core/services/server/admin.service";
-import { adminAuthService } from "@/src/lib/server/adminAuth";
+import { adminService, InvalidAdminInputError } from "@/core/services/server/admin.service";
+import { adminAuthService } from "@/lib/server/adminAuth";
+import { LastSuperAdminError } from "@/core/errors/lastSuperAdminError";
+import { SuperAdminRequiredError } from "@/core/errors/superAdminRequiredError";
 
 export const runtime = "nodejs";
 
@@ -30,8 +31,11 @@ class AdminsRoute {
 
       return Response.json({ data: admin, message: "บันทึก admin เรียบร้อยแล้ว" }, { status: 201 });
     } catch (error) {
-      if (error instanceof ZodError) {
-        return Response.json({ message: error.issues[0]?.message ?? "ข้อมูลไม่ถูกต้อง" }, { status: 400 });
+      if (error instanceof SuperAdminRequiredError) {
+        return Response.json({ message: error.message }, { status: 403 });
+      }
+      if (error instanceof InvalidAdminInputError || error instanceof LastSuperAdminError) {
+        return Response.json({ message: error.message }, { status: 400 });
       }
 
       console.error("POST /api/admins", error);
@@ -53,8 +57,11 @@ class AdminsRoute {
 
       return Response.json({ data: admin, message: "ลบ admin เรียบร้อยแล้ว" });
     } catch (error) {
-      if (error instanceof ZodError) {
-        return Response.json({ message: error.issues[0]?.message ?? "ข้อมูลไม่ถูกต้อง" }, { status: 400 });
+      if (error instanceof SuperAdminRequiredError) {
+        return Response.json({ message: error.message }, { status: 403 });
+      }
+      if (error instanceof InvalidAdminInputError || error instanceof LastSuperAdminError) {
+        return Response.json({ message: error.message }, { status: 400 });
       }
 
       console.error("DELETE /api/admins", error);

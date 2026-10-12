@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Database } from "./db";
 import { findEnvProblems, readDbConfig } from "./serverEnv";
 import { clientMessage } from "./apiError";
-import { UserFacingError } from "@/src/core/errors/userFacingError";
+import { UserFacingError } from "@/core/errors/userFacingError";
 
 const validDb = { DB_HOST: "localhost", DB_USER: "root", DB_NAME: "tbh", DB_PORT: "3306" };
 

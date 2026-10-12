@@ -2,31 +2,37 @@
 
 import type { LanguageMode } from "@/lib/navigation";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 const languageStorageKey = "rmss-language";
+const languageChangeEvent = "rmss-language-change";
 const defaultLanguage: LanguageMode = "th";
 
+function readLanguage(): LanguageMode {
+  const savedLanguage = window.localStorage.getItem(languageStorageKey);
+  return savedLanguage === "th" || savedLanguage === "en" ? savedLanguage : defaultLanguage;
+}
+
+function subscribeToLanguageChange(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(languageChangeEvent, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(languageChangeEvent, onChange);
+  };
+}
+
 export function useLanguagePreference() {
-  const [language, setLanguageState] = useState<LanguageMode>(defaultLanguage);
+  const language = useSyncExternalStore(subscribeToLanguageChange, readLanguage, () => defaultLanguage);
 
   const setLanguage = useCallback((nextLanguage: LanguageMode) => {
-    document.documentElement.lang = nextLanguage;
     window.localStorage.setItem(languageStorageKey, nextLanguage);
-    setLanguageState(nextLanguage);
+    window.dispatchEvent(new Event(languageChangeEvent));
   }, []);
 
   useEffect(() => {
-    const savedLanguage = window.localStorage.getItem(languageStorageKey);
-
-    if (savedLanguage === "th" || savedLanguage === "en") {
-      setLanguage(savedLanguage);
-
-      return;
-    }
-
-    document.documentElement.lang = defaultLanguage;
-  }, [setLanguage]);
+    document.documentElement.lang = language;
+  }, [language]);
 
   return {
     language,

@@ -11,13 +11,11 @@ type ErrorPageProps = {
 
 export default class ErrorPage extends Component<ErrorPageProps> {
   componentDidMount() {
-    // eslint-disable-next-line no-console
     console.error(this.props.error);
   }
 
   componentDidUpdate(previousProps: ErrorPageProps) {
     if (previousProps.error !== this.props.error) {
-      // eslint-disable-next-line no-console
       console.error(this.props.error);
     }
   }

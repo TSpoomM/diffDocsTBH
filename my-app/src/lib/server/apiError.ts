@@ -1,4 +1,4 @@
-import { UserFacingError } from "@/src/core/errors/userFacingError";
+import { UserFacingError } from "@/core/errors/userFacingError";
 
 /** The message a route may show the client: the error's own text if it is user-facing, otherwise `fallback`. */
 export function clientMessage(error: unknown, fallback: string) {

@@ -1,4 +1,4 @@
-import { httpService, HttpService } from "@/src/core/services/client/http.service";
+import { httpService, HttpService } from "./http.service";
 
 export class LoginApiService {
   constructor(private readonly http: HttpService) {}

@@ -1,5 +1,6 @@
-import { basePathService } from "@/src/core/services/client/basePath.service";
-import type { ApiEnvelope } from "@/src/core/models/api";
+import { basePathService } from "./basePath.service";
+
+type ApiEnvelope<T> = { data?: T; message?: string };
 
 /** A failed API call. `body` keeps the route's full answer, so callers can read fields such as `code`. */
 export class ApiError extends Error {

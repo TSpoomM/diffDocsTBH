@@ -1,9 +1,14 @@
-// Server-only: resolves the acting user's id from the verified hrkpis session cookie.
-// Deliberately does not accept any client-supplied id — the request body/headers/query
-// are not trusted for identity, since that would let a caller impersonate any employee.
+// Server-only: resolve the verified app or legacy PHP session in one place.
 import { devAuthService, isDevAuthBypassEnabled } from "./devAuth";
-import { authSessionService } from "./authSession";
+import { authSessionService, type AppSessionPayload } from "./authSession";
 import { hrkpisSessionService } from "./hrkpisSession";
+import type { HrkpisSession } from "@/core/models/auth";
+
+export type ResolvedSession = {
+  source: "app" | "php" | "dev";
+  session: HrkpisSession;
+  appSession?: AppSessionPayload;
+};
 
 export class RequestCurrentUserService {
   private parseCookie(cookieHeader: string, name: string): string | undefined {
@@ -12,20 +17,36 @@ export class RequestCurrentUserService {
       .split(";")
       .map((part) => part.trim())
       .find((part) => part.startsWith(prefix));
-    return match ? decodeURIComponent(match.slice(prefix.length)) : undefined;
+    if (!match) return undefined;
+    try {
+      return decodeURIComponent(match.slice(prefix.length));
+    } catch {
+      return undefined;
+    }
   }
 
-  async getCurrentUserId(request: Request): Promise<string> {
-    if (isDevAuthBypassEnabled) return devAuthService.getSession().empId;
+  async resolve(request: Request): Promise<ResolvedSession | null> {
+    if (isDevAuthBypassEnabled) return { source: "dev", session: devAuthService.getSession() };
 
     const cookieHeader = request.headers.get("cookie") || "";
     const appSessionValue = this.parseCookie(cookieHeader, authSessionService.getCookieName());
     const appSession = authSessionService.readFromCookieValue(appSessionValue);
-    if (appSession) return appSession.empId || appSession.userInv;
+    if (appSession) {
+      const empId = appSession.empId || appSession.userInv;
+      return {
+        source: "app",
+        session: { userId: empId, empId, userInv: appSession.userInv },
+        appSession,
+      };
+    }
 
     const sessionId = this.parseCookie(cookieHeader, hrkpisSessionService.getCookieName());
     const session = await hrkpisSessionService.readSession(sessionId);
-    return session?.empId || "";
+    return session ? { source: "php", session } : null;
+  }
+
+  async getCurrentUserId(request: Request): Promise<string> {
+    return (await this.resolve(request))?.session.empId || "";
   }
 
   async requireCurrentUserId(request: Request): Promise<string> {

@@ -1,35 +1,189 @@
 "use client";
 
-import StoreContainer from "@/src/components/StoreContainer";
-import { loginStore } from "@/src/core/controllers/login.controller";
-import LoginForm from "@/src/components/login/LoginForm";
-import { LOGIN_PAGE, LOGIN_BLOB_LAYER, LOGIN_BLOBS } from "@/src/core/ui/login";
-import type { LoginPageState } from "@/src/core/models/login";
+import Image from "next/image";
+import { Eye, EyeOff } from "lucide-react";
+import { Component, type FormEvent } from "react";
 
-/** Composition root for the login page: the only subscriber to the login store. */
-export default class LoginPage extends StoreContainer<LoginPageState> {
-  constructor(props: Record<string, never>) {
-    super(props, loginStore);
-  }
+import { Alert, Button, Card, Input } from "@/components/ui";
+import { basePathService } from "@/core/services/client/basePath.service";
+import { loginApiService } from "@/core/services/client/login-api.service";
+
+type LoginPageState = {
+  userInv: string;
+  password: string;
+  showPassword: boolean;
+  isSubmitting: boolean;
+  error: string;
+};
+
+export default class LoginPage extends Component<object, LoginPageState> {
+  state: LoginPageState = {
+    userInv: "",
+    password: "",
+    showPassword: false,
+    isSubmitting: false,
+    error: "",
+  };
+
+  private handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const { userInv, password, isSubmitting } = this.state;
+
+    if (isSubmitting) return;
+
+    if (!userInv.trim() || !password) {
+      this.setState({ error: "กรุณากรอกชื่อผู้ใช้และรหัสผ่าน" });
+
+      return;
+    }
+
+    this.setState({ isSubmitting: true, error: "" });
+    try {
+      await loginApiService.login(userInv.trim(), password);
+      window.location.assign(basePathService.withBasePath("/"));
+    } catch (cause) {
+      this.setState({
+        error:
+          cause instanceof Error
+            ? cause.message
+            : "เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่",
+        isSubmitting: false,
+      });
+    }
+  };
+
+  private toggleShowPassword = () => {
+    this.setState(({ showPassword }) => ({ showPassword: !showPassword }));
+  };
 
   render() {
-    const state = this.state;
+    const { userInv, password, showPassword, isSubmitting, error } = this.state;
+
     return (
-      <main className={LOGIN_PAGE}>
-        <div aria-hidden="true" className={LOGIN_BLOB_LAYER}>
-          {LOGIN_BLOBS.map((className, index) => (
-            <div key={index} className={className} />
-          ))}
-        </div>
-        <LoginForm
-          userInv={state.userInv}
-          password={state.password}
-          isSubmitting={state.isSubmitting}
-          error={state.error}
-          onUserInvChange={loginStore.setUserInv}
-          onPasswordChange={loginStore.setPassword}
-          onSubmit={() => void loginStore.submit()}
+      <main className="relative grid min-h-screen w-full place-items-center overflow-hidden bg-[#eef4f2] px-[14px] py-[40px]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-[8vw] -top-[16vw] size-[42vw] min-h-[520px] min-w-[520px] rounded-full bg-[#dcebe7] max-[700px]:-right-[160px] max-[700px]:-top-[190px] max-[700px]:size-[360px] max-[700px]:min-h-0 max-[700px]:min-w-0"
         />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-[35vw] -right-[3vw] size-[62vw] min-h-[760px] min-w-[760px] rounded-full bg-[#25857f] max-[900px]:-bottom-[300px] max-[900px]:-right-[280px] max-[900px]:size-[620px] max-[900px]:min-h-0 max-[900px]:min-w-0 max-[700px]:-bottom-[250px] max-[700px]:-right-[300px] max-[700px]:size-[500px]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-[58px] top-[28%] size-[214px] rounded-full bg-[#307974] max-[900px]:-left-[80px] max-[900px]:size-[150px] max-[700px]:-left-[96px] max-[700px]:bottom-[12%] max-[700px]:top-auto"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-[10%] top-[12%] h-[28px] w-[118px] rounded-full bg-white/80 max-[900px]:hidden"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-[14%] left-[22%] size-[72px] rounded-full bg-[#dcebe7] max-[900px]:hidden"
+        />
+        <Card
+          className="relative z-10 w-full max-w-[620px] !rounded-[8px] !border-[#d7e2de] !bg-white px-[48px] py-[40px] shadow-[0_18px_48px_rgba(20,33,28,0.12)] max-[700px]:px-[24px] max-[700px]:py-[32px]"
+          contentClassName="!p-0"
+        >
+        <form
+          className="grid gap-[16px]"
+          onSubmit={this.handleSubmit}
+        >
+          <div className="mb-[16px] grid justify-items-center gap-[8px] text-center">
+            <Image
+              priority
+              unoptimized
+              alt="TBH"
+              className="h-[98px] w-[98px] object-contain"
+              height={98}
+              src={basePathService.withBasePath("/Logo.png")}
+              width={98}
+            />
+            <h1 className="m-0 text-[20px] font-semibold text-[#60736b] max-[700px]:text-[18px]">
+              เข้าสู่ระบบ
+            </h1>
+            <p className="m-0 text-[24px] font-extrabold text-[#10231d] max-[700px]:text-[21px]">
+              ระบบจัดการเอกสาร
+            </p>
+            <p className="m-0 text-[15px] font-medium text-[#60736b] max-[700px]:text-[14px]">
+              บริษัท ยางไทยปักษ์ใต้ จำกัด
+            </p>
+          </div>
+
+          {error && (
+            <Alert
+              className="!rounded-full !border-[#f0b8b8] !bg-[#fff6f6] !py-[10px] text-center !text-[16px] font-semibold !text-[#943039]"
+              status="danger"
+            >
+              {error}
+            </Alert>
+          )}
+
+          <Input
+            isRequired
+            inputClassName="!text-[20px] !text-[#16231e] placeholder:!text-[#7f8d87]"
+            inputProps={{ id: "login-userInv", autoComplete: "username" }}
+            isDisabled={isSubmitting}
+            label="ชื่อผู้ใช้"
+            labelClassName="sr-only"
+            name="userInv"
+            placeholder="ชื่อผู้ใช้"
+            value={userInv}
+            wrapperProps={{
+              className:
+                "!h-[54px] !min-h-[54px] !rounded-[8px] !border !border-[#c8d3cf] !bg-white !px-[16px] focus-within:!border-[#11766f] focus-within:ring-4 focus-within:ring-[#11766f]/15",
+            }}
+            onChange={(userInv) => this.setState({ userInv, error: "" })}
+          />
+
+          <Input
+            isRequired
+            inputClassName="!text-[20px] !text-[#16231e] placeholder:!text-[#7f8d87]"
+            inputProps={{
+              id: "login-password",
+              autoComplete: "current-password",
+            }}
+            isDisabled={isSubmitting}
+            label="รหัสผ่าน"
+            labelClassName="sr-only"
+            name="password"
+            placeholder="รหัสผ่าน"
+            suffix={
+              <Button
+                isIconOnly
+                aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                aria-pressed={showPassword}
+                className="!size-[30px] !min-w-0 !bg-transparent !p-0 text-[#11766f] hover:text-[#0e605a]"
+                type="button"
+                variant="ghost"
+                onPress={this.toggleShowPassword}
+              >
+                {showPassword ? (
+                  <EyeOff aria-hidden="true" size={30} />
+                ) : (
+                  <Eye aria-hidden="true" size={30} />
+                )}
+              </Button>
+            }
+            type={showPassword ? "text" : "password"}
+            value={password}
+            wrapperProps={{
+              className:
+                "!h-[54px] !min-h-[54px] !rounded-[8px] !border !border-[#c8d3cf] !bg-white !px-[16px] focus-within:!border-[#11766f] focus-within:ring-4 focus-within:ring-[#11766f]/15",
+            }}
+            onChange={(password) => this.setState({ password, error: "" })}
+          />
+
+          <Button
+            className="mt-[2px] !h-[52px] w-full !rounded-[8px] !border !border-[#0e605a] !bg-[#11766f] !text-[20px] !font-black !text-white shadow-[0_10px_22px_rgba(15,118,110,0.22)] hover:enabled:-translate-y-px hover:enabled:!bg-[#0e605a] disabled:opacity-60 disabled:shadow-none"
+            isDisabled={isSubmitting}
+            type="submit"
+            variant="primary"
+          >
+            {isSubmitting ? "กำลังเข้าสู่ระบบ..." : "เข้าสู่ระบบ"}
+          </Button>
+        </form>
+        </Card>
       </main>
     );
   }

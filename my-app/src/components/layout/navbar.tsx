@@ -6,6 +6,9 @@ import { usePathname } from "next/navigation";
 import { Component } from "react";
 
 import { siteConfig, type NavItem } from "@/config/site";
+import { Button, Toast } from "@/components/ui";
+import { basePathService } from "@/core/services/client/basePath.service";
+import { sessionApiService } from "@/core/services/client/session-api.service";
 
 type NavbarProps = {
   pathname: string;
@@ -13,11 +16,13 @@ type NavbarProps = {
 
 type NavbarState = {
   isMenuOpen: boolean;
+  isSigningOut: boolean;
 };
 
 class NavbarBase extends Component<NavbarProps, NavbarState> {
   state: NavbarState = {
     isMenuOpen: false,
+    isSigningOut: false,
   };
 
   private toggleMenu = () => {
@@ -25,6 +30,18 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
   };
 
   private closeMenu = () => this.setState({ isMenuOpen: false });
+
+  private signOut = async () => {
+    if (this.state.isSigningOut) return;
+    this.setState({ isSigningOut: true });
+    try {
+      await sessionApiService.logout();
+      window.location.assign(basePathService.withBasePath("/login"));
+    } catch {
+      this.setState({ isSigningOut: false });
+      Toast.danger("ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง");
+    }
+  };
 
   private isActive(item: NavItem) {
     const { pathname } = this.props;
@@ -71,7 +88,7 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
   }
 
   render() {
-    const { isMenuOpen } = this.state;
+    const { isMenuOpen, isSigningOut } = this.state;
 
     return (
       <nav className="sticky top-0 z-40 border-b border-separator bg-surface/95 shadow-[0_1px_12px_rgba(0,91,50,0.06)] backdrop-blur">
@@ -85,7 +102,7 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
               alt="TBH"
               className="size-11 object-contain"
               height={44}
-              src="/Logo.png"
+              src={basePathService.withBasePath("/Logo.png")}
               width={44}
             />
             <span>{siteConfig.name}</span>
@@ -95,16 +112,21 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
             {siteConfig.navItems.map((item) => (
               <span key={item.href}>{this.renderItem(item)}</span>
             ))}
+            <Button isDisabled={isSigningOut} onPress={this.signOut} variant="ghost">
+              {isSigningOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}
+            </Button>
           </div>
 
-          <button
+          <Button
+            isIconOnly
+            variant="ghost"
             aria-expanded={isMenuOpen}
             aria-label={
               isMenuOpen ? "Close navigation menu" : "Open navigation menu"
             }
-            className="relative size-10 text-foreground sm:hidden"
+            className="relative size-10 min-w-0 p-0 text-foreground sm:hidden"
             type="button"
-            onClick={this.toggleMenu}
+            onPress={this.toggleMenu}
           >
             <span
               className={`absolute left-2.5 top-3.5 h-0.5 w-5 bg-current transition-transform ${isMenuOpen ? "translate-y-1.5 rotate-45" : ""
@@ -118,7 +140,7 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
               className={`absolute left-2.5 top-6.5 h-0.5 w-5 bg-current transition-transform ${isMenuOpen ? "-translate-y-1.5 -rotate-45" : ""
                 }`}
             />
-          </button>
+          </Button>
         </div>
 
         {isMenuOpen ? (
@@ -127,6 +149,9 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
               {siteConfig.navItems.map((item) => (
                 <span key={item.href}>{this.renderItem(item)}</span>
               ))}
+              <Button isDisabled={isSigningOut} onPress={this.signOut} variant="ghost">
+                {isSigningOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}
+              </Button>
             </div>
           </div>
         ) : null}
@@ -138,5 +163,6 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
 export function Navbar() {
   const pathname = usePathname();
 
+  if (pathname === "/login") return null;
   return <NavbarBase pathname={pathname} />;
 }

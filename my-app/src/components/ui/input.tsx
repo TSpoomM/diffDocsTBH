@@ -25,6 +25,7 @@ export type InputProps = Omit<TextFieldProps, "children"> & {
   inputClassName?: string;
   inputProps?: InputGroupInputProps;
   label?: ReactNode;
+  labelClassName?: string;
   placeholder?: string;
   prefix?: ReactNode;
   suffix?: ReactNode;
@@ -40,6 +41,7 @@ export class Input extends Component<InputProps> {
       inputClassName,
       inputProps,
       label,
+      labelClassName,
       placeholder,
       prefix,
       suffix,
@@ -50,7 +52,7 @@ export class Input extends Component<InputProps> {
 
     return (
       <TextField className={clsx("flex flex-col gap-2", className)} {...props}>
-        {label ? <Label>{label}</Label> : null}
+        {label ? <Label className={labelClassName}>{label}</Label> : null}
         <InputGroup {...wrapperProps} variant={variant}>
           {prefix ? <InputGroupPrefix>{prefix}</InputGroupPrefix> : null}
           <InputGroupInput

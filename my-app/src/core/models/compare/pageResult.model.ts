@@ -1,3 +1,5 @@
+import type { PageRect } from "./ocrPage.model";
+
 export type WordPartModel = {
   value: string;
   changed: boolean;
@@ -14,6 +16,10 @@ export type DifferenceModel = {
   other: string;
   mainParts: WordPartModel[];
   otherParts: WordPartModel[];
+  /** Word boxes in the compared PDF; missing text has an insertion anchor instead. */
+  otherRects?: PageRect[];
+  anchor?: { x: number; y: number };
+  otherPageExists?: boolean;
 };
 
 export type PageResultModel = {

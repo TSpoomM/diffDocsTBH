@@ -24,6 +24,7 @@ export class ComparerService {
           i + 1,
           main[i]?.text ?? "",
           other[i]?.text ?? "",
+          other[i],
         ),
       });
     }
@@ -58,6 +59,7 @@ export class ComparerService {
     page: number,
     mainText: string,
     otherText: string,
+    otherPage?: OcrPageModel,
   ): DifferenceModel[] {
     const main = this.toLines(mainText);
     const other = this.toLines(otherText);
@@ -68,12 +70,30 @@ export class ComparerService {
 
     const diffs: DifferenceModel[] = [];
     let mainIdx = 0;
+    let otherIdx = 0;
+
+    const location = (index: number, parts: WordPartModel[], missing = false) => {
+      const line = otherPage?.lines?.[(other[index]?.line ?? 1) - 1];
+      let offset = 0;
+      const ranges = parts.flatMap((part) => {
+        const start = offset;
+        offset += part.value.length;
+        return part.changed ? [{ start, end: offset }] : [];
+      });
+      const otherRects = missing ? [] : (line?.words ?? [])
+        .filter((word) => ranges.some((range) => word.start < range.end && word.end > range.start))
+        .map((word) => word.rect);
+      const rect = otherRects[0] ?? line?.rect;
+      return { otherRects, otherPageExists: !!otherPage,
+        anchor: rect ? { x: rect.x, y: Math.min(0.95, rect.y + rect.height + 0.008) } : { x: 0.05, y: 0.05 } };
+    };
 
     for (let i = 0; i < changes.length; i++) {
       const change = changes[i];
 
       if (!change.added && !change.removed) {
         mainIdx += change.value.length;
+        otherIdx += change.value.length;
         continue;
       }
 
@@ -89,13 +109,15 @@ export class ComparerService {
       const paired = Math.min(removed.length, added.length);
 
       for (let k = 0; k < paired; k++) {
+        const parts = this.wordParts(removed[k], added[k]);
         diffs.push({
           page,
           line: main[mainIdx + k].line,
           kind: "changed",
           main: removed[k],
           other: added[k],
-          ...this.wordParts(removed[k], added[k]),
+          ...parts,
+          ...location(otherIdx + k, parts.otherParts),
         });
       }
       for (let k = paired; k < removed.length; k++) {
@@ -107,6 +129,7 @@ export class ComparerService {
           other: "",
           mainParts: [{ value: removed[k], changed: true }],
           otherParts: [],
+          ...location(Math.min(otherIdx + added.length, other.length - 1), [], true),
         });
       }
       for (let k = paired; k < added.length; k++) {
@@ -120,10 +143,12 @@ export class ComparerService {
           other: added[k],
           mainParts: [],
           otherParts: [{ value: added[k], changed: true }],
+          ...location(otherIdx + k, [{ value: added[k], changed: true }]),
         });
       }
 
       mainIdx += removed.length;
+      otherIdx += added.length;
     }
 
     return diffs;

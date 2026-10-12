@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ActionLink, Card } from "@/components/ui";
 import { FileStack, ScanText, Settings2, UploadCloud } from "lucide-react";
 
 const workflowSteps = [
@@ -41,24 +41,23 @@ export default function HomePage() {
           </div>
 
           <div className="flex flex-wrap gap-3">
-            <Link
-              className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent-hover"
+            <ActionLink
               href="/sandbox"
             >
               <Settings2 aria-hidden className="size-4" />
               Sandbox
-            </Link>
-            <a
-              className="inline-flex h-11 items-center gap-2 rounded-lg border border-separator bg-surface px-5 text-sm font-semibold text-foreground transition-colors hover:bg-surface-secondary"
+            </ActionLink>
+            <ActionLink
+              variant="outline"
               href="#workflow"
             >
               <FileStack aria-hidden className="size-4" />
               Workflow
-            </a>
+            </ActionLink>
           </div>
         </div>
 
-        <div className="grid gap-4 rounded-lg border border-separator bg-surface p-5 shadow-[0_18px_55px_rgba(0,91,50,0.08)]">
+        <Card contentClassName="!p-5" className="shadow-[0_18px_55px_rgba(0,91,50,0.08)]">
           <div className="rounded-md border border-separator bg-background p-4">
             <div className="mb-4 flex items-center justify-between gap-4">
               <div>
@@ -92,7 +91,7 @@ export default function HomePage() {
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       </section>
 
       <section

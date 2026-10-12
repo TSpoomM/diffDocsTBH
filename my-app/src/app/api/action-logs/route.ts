@@ -1,5 +1,5 @@
-import { actionLogService } from "@/src/core/services/server/actionLog.service";
-import { adminAuthService } from "@/src/lib/server/adminAuth";
+import { actionLogService } from "@/core/services/server/actionLog.service";
+import { adminAuthService } from "@/lib/server/adminAuth";
 
 export const runtime = "nodejs";
 
