@@ -3,6 +3,7 @@
 import type { SiBlResult, SiBlStatus } from "@/core/models/compare/siBl.model";
 import { Component } from "react";
 import { Button } from "@/components/ui";
+import { SiBlSummaryService } from "@/core/services/compare/siBlSummary.service";
 
 const labels: Record<SiBlStatus, string> = {
   matched: "ตรงกัน", conflict: "ขัดแย้ง", missing: "ไม่พบใน BL", review: "ต้องตรวจด้วยคน",
@@ -13,12 +14,11 @@ const tones: Record<SiBlStatus, string> = {
 };
 
 export class SiBlResults extends Component<{ result: SiBlResult; onDownload: () => void }> {
+  private readonly summary = new SiBlSummaryService();
+
   render() {
     const { result, onDownload } = this.props;
-    const counts = result.checks.reduce((items, check) => {
-      items[check.status]++;
-      return items;
-    }, { matched: 0, conflict: 0, missing: 0, review: 0 });
+    const counts = this.summary.count(result);
     return <section className="flex flex-col gap-4" aria-label="ผลการตรวจ SI เทียบ BL">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">ผลตรวจ {result.checks.length} หัวข้อ · ตรงกัน {counts.matched} · ขัดแย้ง {counts.conflict} · ไม่พบ {counts.missing} · ตรวจด้วยคน {counts.review}</h2>

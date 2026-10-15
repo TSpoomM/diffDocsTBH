@@ -5,7 +5,7 @@ export type NavItem = {
 };
 
 export const siteConfig = {
-  name: "Compile Docs",
+  name: "Diff Docs",
   navItems: [
     { href: "/", label: "Home" },
     { href: "/compare", label: "Compare" },

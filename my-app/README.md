@@ -1,4 +1,4 @@
-# Compile Docs TBH
+# Diff Docs TBH
 
 Next.js 16 app for comparing PDF documents with browser-side OCR. It also supports an admin directory and action logs backed by MySQL. OCR assets are copied to `public/tesseract` during installation so PDF content can be processed locally in the browser.
 
@@ -51,6 +51,8 @@ In the BL viewer, Add Text places an editable text overlay on the selected page.
 Matched text is highlighted in green at its located positions on both SI and BL. A match without reliable page coordinates stays in the results list with an explanation and no green highlight.
 
 Hovering or focusing a PDF highlight emphasizes that check and shows its field name. If the same check has a located highlight in the other document, that viewer opens the relevant page and scrolls to it.
+
+The SI/BL feature keeps page and viewer types in `src/core/models/compare`, comparison, validation, highlight projection, summaries, and report formatting in `src/core/services/compare`, and rendering and user interactions in `src/components/compare`. The route in `src/app/compare` coordinates these parts.
 
 PDF text is read locally in the browser. Pages without usable embedded text fall back to English OCR. Because the field rules are format-specific and OCR can make mistakes, flagged items must be checked against the PDFs.
 

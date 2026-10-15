@@ -1,4 +1,4 @@
-# Compile Docs TBH
+# Different Docs TBH
 
 Next.js application for comparing PDF documents with local OCR and managing admin access.
 

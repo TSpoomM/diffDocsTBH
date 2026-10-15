@@ -63,7 +63,7 @@ export default class SandboxPage extends Component<object, SandboxPageState> {
           <p className="text-sm font-medium text-accent">Sandbox</p>
           <h1 className="text-3xl font-semibold">Component playground</h1>
           <p className="max-w-2xl text-muted">
-            พื้นที่ทดลอง component สำหรับเตรียม UI ของ Compile Docs
+            พื้นที่ทดลอง component สำหรับเตรียม UI ของ Diff Docs
           </p>
         </header>
 
@@ -98,7 +98,7 @@ export default class SandboxPage extends Component<object, SandboxPageState> {
             <Input
               description="Use a name that is easy to recognize."
               label="Project name"
-              placeholder="Compile Docs"
+              placeholder="Diff Docs"
             />
           </Card>
 

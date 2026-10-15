@@ -9,10 +9,10 @@ import "@/styles/globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Compile Docs",
-    template: "%s | Compile Docs",
+    default: "Diff Docs",
+    template: "%s | Diff Docs",
   },
-  description: "Compile Docs application",
+  description: "Diff Docs application",
   icons: { icon: basePathService.withBasePath("/Logo.png") },
 };
 

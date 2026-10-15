@@ -1,6 +1,6 @@
 "use client";
 
-import type { SiBlResult } from "@/core/models/compare/siBl.model";
+import type { ComparePageState } from "@/core/models/compare/comparePage.model";
 import { Component } from "react";
 import { ArrowLeftRight } from "lucide-react";
 
@@ -9,22 +9,15 @@ import { SiBlPdfViewer } from "@/components/compare/siBlPdfViewer";
 import { SiBlResults } from "@/components/compare/siBlResults";
 import { Alert, Button } from "@/components/ui";
 import { CompareService } from "@/core/services/compare/compare.service";
+import { SiBlReportService } from "@/core/services/compare/siBlReport.service";
+import { SiBlSummaryService } from "@/core/services/compare/siBlSummary.service";
 import { sessionApiService } from "@/core/services/client/session-api.service";
 import { downloadTextFile } from "@/lib/download";
 
-type ComparePageState = {
-  mainFile: File | null;
-  otherFile: File | null;
-  isBusy: boolean;
-  status: string;
-  error: string;
-  siBlResult: SiBlResult | null;
-  /** File names the current results were produced from (used in the report). */
-  comparedNames: { main: string; other: string };
-};
-
 class ComparePage extends Component<object, ComparePageState> {
   private readonly service = new CompareService();
+  private readonly reportService = new SiBlReportService();
+  private readonly summaryService = new SiBlSummaryService();
   private sessionTimer: ReturnType<typeof setInterval> | null = null;
 
   state: ComparePageState = {
@@ -90,19 +83,12 @@ class ComparePage extends Component<object, ComparePageState> {
   private downloadReport = () => {
     const { siBlResult, comparedNames } = this.state;
     if (!siBlResult) return;
-
-    const lines = ["# SI → BL comparison", "", `- SI: ${comparedNames.main}`, `- BL: ${comparedNames.other}`, ""];
-    for (const check of siBlResult.checks) {
-      lines.push(`- **${check.label} — ${check.status}**: SI "${check.expected}" (p. ${check.siPage})` +
-        (check.actual ? `; BL "${check.actual}"` : "") +
-        (check.blPage ? ` (p. ${check.blPage})` : "") +
-        (check.note ? `; ${check.note}` : ""));
-    }
-    downloadTextFile("comparison-report.md", lines.join("\n"), "text/markdown");
+    downloadTextFile("comparison-report.md", this.reportService.toMarkdown(siBlResult, comparedNames), "text/markdown");
   };
 
   render() {
     const { mainFile, otherFile, isBusy, status, error, siBlResult } = this.state;
+    const counts = siBlResult ? this.summaryService.count(siBlResult) : null;
 
     return <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-8 px-4 pb-12 pt-7 sm:px-6 lg:pt-10">
       <section className="mx-auto w-full max-w-6xl" aria-labelledby="compare-title">
@@ -139,18 +125,18 @@ class ComparePage extends Component<object, ComparePageState> {
       </section>
 
       {error && <Alert status="danger">ข้อผิดพลาด: {error}</Alert>}
-      {siBlResult && <div className="mx-auto flex w-full max-w-6xl flex-wrap gap-2" aria-label="สรุปผลการตรวจ">
+      {counts && <div className="mx-auto flex w-full max-w-6xl flex-wrap gap-2" aria-label="สรุปผลการตรวจ">
         <span className="rounded-full bg-green-100 px-3 py-1.5 text-xs font-semibold text-green-800">
-          ตรงกัน {siBlResult.checks.filter(check => check.status === "matched").length} รายการ
+          ตรงกัน {counts.matched} รายการ
         </span>
         <span className="rounded-full bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-800">
-          ขัดแย้ง {siBlResult.checks.filter(check => check.status === "conflict").length} รายการ
+          ขัดแย้ง {counts.conflict} รายการ
         </span>
         <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
-          ไม่พบ {siBlResult.checks.filter(check => check.status === "missing").length} รายการ
+          ไม่พบ {counts.missing} รายการ
         </span>
         <span className="rounded-full bg-sky-100 px-3 py-1.5 text-xs font-semibold text-sky-800">
-          ตรวจด้วยคน {siBlResult.checks.filter(check => check.status === "review").length} รายการ
+          ตรวจด้วยคน {counts.review} รายการ
         </span>
       </div>}
       {siBlResult && mainFile && otherFile && <SiBlPdfViewer siFile={mainFile} blFile={otherFile} checks={siBlResult.checks} />}

@@ -4,18 +4,12 @@ import { Component, createRef } from "react";
 import { CloudUpload, FileText } from "lucide-react";
 
 import { Button, FileInput } from "@/components/ui";
-
-type FilePickerProps = {
-  label: string;
-  file: File | null;
-  disabled: boolean;
-  onChange: (file: File | null) => void;
-};
-
-type FilePickerState = { dragging: boolean; error: string };
+import type { FilePickerProps, FilePickerState } from "@/core/models/compare/filePicker.model";
+import { PdfFileSelectionService } from "@/core/services/compare/pdfFileSelection.service";
 
 export class FilePicker extends Component<FilePickerProps, FilePickerState> {
   private readonly inputRef = createRef<HTMLInputElement>();
+  private readonly fileSelection = new PdfFileSelectionService();
   private dragDepth = 0;
 
   state: FilePickerState = { dragging: false, error: "" };
@@ -29,7 +23,7 @@ export class FilePicker extends Component<FilePickerProps, FilePickerState> {
 
   private acceptFile = (file: File | null) => {
     if (!file) return;
-    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
+    if (!this.fileSelection.isPdf(file)) {
       this.setState({ error: "กรุณาเลือกไฟล์ PDF" });
       return;
     }

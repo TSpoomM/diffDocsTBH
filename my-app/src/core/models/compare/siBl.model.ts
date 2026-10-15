@@ -2,6 +2,8 @@ import type { PageRect } from "./ocrPage.model";
 
 export type SiBlStatus = "matched" | "conflict" | "missing" | "review";
 
+export type SiBlStatusCounts = Record<SiBlStatus, number>;
+
 export type SiBlCheck = {
   id: string;
   label: string;
