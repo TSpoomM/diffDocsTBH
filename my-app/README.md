@@ -42,11 +42,17 @@ Run `npm run migrate:login-rate-limit` before starting this version, or apply `s
 
 API routes check access before calling server services. Admin roles are read from MySQL for each authorization check so changes apply across app instances. `ADMIN_USER_IDS` provides an optional environment-based admin fallback.
 
-## PDF markup
+## SI to BL comparison
 
-After comparison, the original and compared PDFs are displayed next to each other with synchronized page navigation. If one document has fewer pages, its pane shows a missing-page message. OCR word boxes identify changed text; missing text has a nearby insertion marker. Select a highlight or a difference below the PDFs and type a correction note. Drag the red text directly on the compared PDF with a mouse or touch to move it in real time, or focus it and use arrow keys (Shift for larger steps). The position picker is also available. Download produces a copy of the compared PDF with yellow highlights and red notes at their latest positions. Missing entire pages remain in the difference report.
+The Compare page treats the SI as the source of required shipping details and checks them across all BL pages, independent of page order or formatting. It reports matched, conflicting, missing, and manual-review items with the SI and BL page numbers. The two PDFs use canvas previews with independent page arrows and a zoom toolbar (50–300%, plus fit width) above each document. Conflicting BL values are highlighted in red, missing SI values in amber, and manual-review areas on both PDFs in blue. Results can be downloaded as Markdown. The comparison covers recognized fields in this SI format, including shipment details, goods, weights, dates, and contacts. SI-only administrative references are marked for manual review.
 
-PDF rendering, OCR, notes, and export run locally in the browser. Notes support Thai through browser text rendering and are embedded as transparent image overlays; they are visible content rather than editable PDF annotations or selectable text. Existing PDF content is retained. OCR currently recognizes English, and pages are paired by number. Notes reset when files change or a new comparison starts.
+In the BL viewer, Add Text places an editable text overlay on the selected page. Click a placed note to edit it, or drag it to move it. Download saves a new BL PDF with the added text; the uploaded PDF and its original text are not changed.
+
+Matched text is highlighted in green at its located positions on both SI and BL. A match without reliable page coordinates stays in the results list with an explanation and no green highlight.
+
+Hovering or focusing a PDF highlight emphasizes that check and shows its field name. If the same check has a located highlight in the other document, that viewer opens the relevant page and scrolls to it.
+
+PDF text is read locally in the browser. Pages without usable embedded text fall back to English OCR. Because the field rules are format-specific and OCR can make mistakes, flagged items must be checked against the PDFs.
 
 ## Checks
 

@@ -1,12 +1,12 @@
 "use client";
 
-import type { PageResultModel } from "@/core/models/compare/pageResult.model";
-
+import type { SiBlResult } from "@/core/models/compare/siBl.model";
 import { Component } from "react";
+import { ArrowLeftRight } from "lucide-react";
 
 import { FilePicker } from "@/components/compare/filePicker";
-import { PageDifferences } from "@/components/compare/pageDifferences";
-import { PdfMarkupEditor } from "@/components/compare/pdfMarkupEditor";
+import { SiBlPdfViewer } from "@/components/compare/siBlPdfViewer";
+import { SiBlResults } from "@/components/compare/siBlResults";
 import { Alert, Button } from "@/components/ui";
 import { CompareService } from "@/core/services/compare/compare.service";
 import { sessionApiService } from "@/core/services/client/session-api.service";
@@ -18,7 +18,7 @@ type ComparePageState = {
   isBusy: boolean;
   status: string;
   error: string;
-  results: PageResultModel[] | null;
+  siBlResult: SiBlResult | null;
   /** File names the current results were produced from (used in the report). */
   comparedNames: { main: string; other: string };
 };
@@ -33,7 +33,7 @@ class ComparePage extends Component<object, ComparePageState> {
     isBusy: false,
     status: "",
     error: "",
-    results: null,
+    siBlResult: null,
     comparedNames: { main: "", other: "" },
   };
 
@@ -43,22 +43,28 @@ class ComparePage extends Component<object, ComparePageState> {
   }
 
   private setMainFile = (mainFile: File | null) => {
-    this.setState({ mainFile, results: null, comparedNames: { main: "", other: "" }, error: "", status: "" });
+    this.setState({ mainFile, siBlResult: null, comparedNames: { main: "", other: "" }, error: "", status: "" });
   };
 
   private setOtherFile = (otherFile: File | null) => {
-    this.setState({ otherFile, results: null, comparedNames: { main: "", other: "" }, error: "", status: "" });
+    this.setState({ otherFile, siBlResult: null, comparedNames: { main: "", other: "" }, error: "", status: "" });
+  };
+
+  private swapFiles = () => {
+    this.setState(({ mainFile, otherFile }) => ({
+      mainFile: otherFile, otherFile: mainFile, siBlResult: null,
+      comparedNames: { main: "", other: "" }, error: "", status: "",
+    }));
   };
 
   private run = async () => {
     const { mainFile, otherFile, isBusy } = this.state;
-
     if (!mainFile || !otherFile || isBusy) return;
 
     this.setState({
       isBusy: true,
       error: "",
-      results: null,
+      siBlResult: null,
       comparedNames: { main: mainFile.name, other: otherFile.name },
     });
     this.sessionTimer = setInterval(() => {
@@ -68,17 +74,12 @@ class ComparePage extends Component<object, ComparePageState> {
     }, 5 * 60 * 1000);
 
     try {
-      const results = await this.service.compare(
-        mainFile,
-        otherFile,
-        (status) => this.setState({ status }),
+      const siBlResult = await this.service.compareSiBl(
+        mainFile, otherFile, (status) => this.setState({ status }),
       );
-
-      this.setState({ results });
+      this.setState({ siBlResult });
     } catch (error) {
-      this.setState({
-        error: error instanceof Error ? error.message : String(error),
-      });
+      this.setState({ error: error instanceof Error ? error.message : String(error) });
     } finally {
       if (this.sessionTimer) clearInterval(this.sessionTimer);
       this.sessionTimer = null;
@@ -87,95 +88,74 @@ class ComparePage extends Component<object, ComparePageState> {
   };
 
   private downloadReport = () => {
-    const { results, comparedNames } = this.state;
+    const { siBlResult, comparedNames } = this.state;
+    if (!siBlResult) return;
 
-    if (!results) return;
-
-    downloadTextFile(
-      "comparison-report.md",
-      this.service.report(comparedNames.main, comparedNames.other, results),
-      "text/markdown",
-    );
+    const lines = ["# SI → BL comparison", "", `- SI: ${comparedNames.main}`, `- BL: ${comparedNames.other}`, ""];
+    for (const check of siBlResult.checks) {
+      lines.push(`- **${check.label} — ${check.status}**: SI "${check.expected}" (p. ${check.siPage})` +
+        (check.actual ? `; BL "${check.actual}"` : "") +
+        (check.blPage ? ` (p. ${check.blPage})` : "") +
+        (check.note ? `; ${check.note}` : ""));
+    }
+    downloadTextFile("comparison-report.md", lines.join("\n"), "text/markdown");
   };
 
-  private renderResults(results: PageResultModel[]) {
-    const withDifferences = results.filter((r) => r.differences.length > 0);
-    const total = withDifferences.reduce(
-      (sum, r) => sum + r.differences.length,
-      0,
-    );
-    const summary =
-      total === 0
-        ? "ไม่พบความแตกต่าง"
-        : `พบ ${total} จุดที่ต่างกัน ใน ${withDifferences.length} จาก ${results.length} หน้า`;
-
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <p className="font-semibold">{summary}</p>
-          {total > 0 ? (
-            <Button variant="secondary" onPress={this.downloadReport}>
-              ดาวน์โหลดรายงาน (.md)
-            </Button>
-          ) : null}
-        </div>
-        <p className="text-xs text-muted">
-          จับคู่หน้าตามลำดับ (หน้า N เทียบกับหน้า N) OCR อาจอ่านตัวอักษรผิดได้
-          ควรตรวจสอบรายการที่ถูกทำเครื่องหมายกับไฟล์สแกนต้นฉบับอีกครั้ง
-        </p>
-        {withDifferences.map((result) => (
-          <PageDifferences key={result.page} result={result} />
-        ))}
-      </div>
-    );
-  }
-
   render() {
-    const { mainFile, otherFile, isBusy, status, error, results } = this.state;
+    const { mainFile, otherFile, isBusy, status, error, siBlResult } = this.state;
 
-    return (
-      <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6 px-4 py-10 sm:px-6">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">
-            เปรียบเทียบเอกสาร
+    return <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-8 px-4 pb-12 pt-7 sm:px-6 lg:pt-10">
+      <section className="mx-auto w-full max-w-6xl" aria-labelledby="compare-title">
+        <div className="mb-8 text-center">
+          <h1 id="compare-title" className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+            เปรียบเทียบเอกสาร SI กับ BL
           </h1>
-          <p className="mt-1 text-muted">
-            OCR (ภาษาอังกฤษ) ทำงานในเบราว์เซอร์ของคุณเอง
-            ไฟล์จะไม่ถูกอัปโหลดไปที่ใด
+          <p className="mx-auto mt-2 max-w-2xl text-sm text-muted sm:text-base">
+            อัปโหลด PDF ทั้งสองไฟล์เพื่อตรวจเนื้อหาตามหัวข้อ โดยใช้ SI เป็นเอกสารหลัก
           </p>
         </div>
 
-        <div className="flex flex-col gap-4 md:flex-row">
-          <FilePicker
-            disabled={isBusy}
-            file={mainFile}
-            label="ไฟล์หลัก (ต้นฉบับ)"
-            onChange={this.setMainFile}
-          />
-          <FilePicker
-            disabled={isBusy}
-            file={otherFile}
-            label="ไฟล์ที่ต้องการเทียบ"
-            onChange={this.setOtherFile}
-          />
+        <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_3.25rem_minmax(0,1fr)] md:gap-4">
+          <FilePicker disabled={isBusy} file={mainFile} label="SI · ไฟล์ต้นฉบับ" onChange={this.setMainFile} />
+          <div className="flex justify-center pb-1 md:pb-15">
+            <Button type="button" variant="outline" isIconOnly
+              aria-label="สลับไฟล์ SI และ BL"
+              isDisabled={isBusy || (!mainFile && !otherFile)} onPress={this.swapFiles}
+              className="size-11 min-w-0 rounded-full border border-separator bg-surface text-accent shadow-none hover:border-accent hover:bg-accent-soft">
+              <ArrowLeftRight size={18} aria-hidden="true" />
+            </Button>
+          </div>
+          <FilePicker disabled={isBusy} file={otherFile} label="BL · ไฟล์ที่ต้องการตรวจ" onChange={this.setOtherFile} />
         </div>
 
-        <div className="flex items-center gap-4">
-          <Button
-            isDisabled={!mainFile || !otherFile || isBusy}
-            variant="primary"
-            onPress={this.run}
-          >
-            {isBusy ? "กำลังทำงาน…" : "เปรียบเทียบ"}
+        <div className="mt-6 flex flex-col items-center gap-3">
+          <Button type="button" isDisabled={!mainFile || !otherFile || isBusy}
+            variant="primary" onPress={this.run}
+            className="min-w-44 rounded-xl px-8 font-semibold shadow-sm">
+            {isBusy ? "กำลังเปรียบเทียบ…" : "เปรียบเทียบ"}
           </Button>
-          {status ? <span className="text-sm text-muted">{status}</span> : null}
+          {status && <span role="status" className="text-center text-sm text-muted">{status}</span>}
         </div>
+      </section>
 
-        {error ? <Alert status="danger">ข้อผิดพลาด: {error}</Alert> : null}
-        {results && mainFile && otherFile ? <PdfMarkupEditor mainFile={mainFile} file={otherFile} results={results} /> : null}
-        {results ? this.renderResults(results) : null}
-      </div>
-    );
+      {error && <Alert status="danger">ข้อผิดพลาด: {error}</Alert>}
+      {siBlResult && <div className="mx-auto flex w-full max-w-6xl flex-wrap gap-2" aria-label="สรุปผลการตรวจ">
+        <span className="rounded-full bg-green-100 px-3 py-1.5 text-xs font-semibold text-green-800">
+          ตรงกัน {siBlResult.checks.filter(check => check.status === "matched").length} รายการ
+        </span>
+        <span className="rounded-full bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-800">
+          ขัดแย้ง {siBlResult.checks.filter(check => check.status === "conflict").length} รายการ
+        </span>
+        <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
+          ไม่พบ {siBlResult.checks.filter(check => check.status === "missing").length} รายการ
+        </span>
+        <span className="rounded-full bg-sky-100 px-3 py-1.5 text-xs font-semibold text-sky-800">
+          ตรวจด้วยคน {siBlResult.checks.filter(check => check.status === "review").length} รายการ
+        </span>
+      </div>}
+      {siBlResult && mainFile && otherFile && <SiBlPdfViewer siFile={mainFile} blFile={otherFile} checks={siBlResult.checks} />}
+      {siBlResult && <SiBlResults result={siBlResult} onDownload={this.downloadReport} />}
+    </main>;
   }
 }
 
