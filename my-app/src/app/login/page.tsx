@@ -60,18 +60,18 @@ export default class LoginPage extends Component<object, LoginPageState> {
     const { userInv, password, showPassword, isSubmitting, error } = this.state;
 
     return (
-      <main className="relative grid min-h-screen w-full place-items-center overflow-hidden bg-[#eef4f2] px-[14px] py-[40px]">
+      <main className="relative grid min-h-screen w-full place-items-center overflow-hidden bg-background px-[14px] py-[40px]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-[8vw] -top-[16vw] size-[42vw] min-h-[520px] min-w-[520px] rounded-full bg-[#dcebe7] max-[700px]:-right-[160px] max-[700px]:-top-[190px] max-[700px]:size-[360px] max-[700px]:min-h-0 max-[700px]:min-w-0"
+          className="pointer-events-none absolute -right-[8vw] -top-[16vw] size-[42vw] min-h-[520px] min-w-[520px] rounded-full bg-accent-soft max-[700px]:-right-[160px] max-[700px]:-top-[190px] max-[700px]:size-[360px] max-[700px]:min-h-0 max-[700px]:min-w-0"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-[35vw] -right-[3vw] size-[62vw] min-h-[760px] min-w-[760px] rounded-full bg-[#25857f] max-[900px]:-bottom-[300px] max-[900px]:-right-[280px] max-[900px]:size-[620px] max-[900px]:min-h-0 max-[900px]:min-w-0 max-[700px]:-bottom-[250px] max-[700px]:-right-[300px] max-[700px]:size-[500px]"
+          className="pointer-events-none absolute -bottom-[35vw] -right-[3vw] size-[62vw] min-h-[760px] min-w-[760px] rounded-full bg-accent max-[900px]:-bottom-[300px] max-[900px]:-right-[280px] max-[900px]:size-[620px] max-[900px]:min-h-0 max-[900px]:min-w-0 max-[700px]:-bottom-[250px] max-[700px]:-right-[300px] max-[700px]:size-[500px]"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -left-[58px] top-[28%] size-[214px] rounded-full bg-[#307974] max-[900px]:-left-[80px] max-[900px]:size-[150px] max-[700px]:-left-[96px] max-[700px]:bottom-[12%] max-[700px]:top-auto"
+          className="pointer-events-none absolute -left-[58px] top-[28%] size-[214px] rounded-full bg-sidebar max-[900px]:-left-[80px] max-[900px]:size-[150px] max-[700px]:-left-[96px] max-[700px]:bottom-[12%] max-[700px]:top-auto"
         />
         <div
           aria-hidden="true"
@@ -79,10 +79,10 @@ export default class LoginPage extends Component<object, LoginPageState> {
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-[14%] left-[22%] size-[72px] rounded-full bg-[#dcebe7] max-[900px]:hidden"
+          className="pointer-events-none absolute bottom-[14%] left-[22%] size-[72px] rounded-full bg-accent-soft max-[900px]:hidden"
         />
         <Card
-          className="relative z-10 w-full max-w-[620px] !rounded-[8px] !border-[#d7e2de] !bg-white px-[48px] py-[40px] shadow-[0_18px_48px_rgba(20,33,28,0.12)] max-[700px]:px-[24px] max-[700px]:py-[32px]"
+          className="relative z-10 w-full max-w-[620px] !rounded-[8px] !border-separator !bg-surface px-[48px] py-[40px] shadow-[0_18px_48px_rgba(20,33,28,0.12)] max-[700px]:px-[24px] max-[700px]:py-[32px]"
           contentClassName="!p-0"
         >
         <form
@@ -99,20 +99,20 @@ export default class LoginPage extends Component<object, LoginPageState> {
               src={basePathService.withBasePath("/Logo.png")}
               width={98}
             />
-            <h1 className="m-0 text-[20px] font-semibold text-[#60736b] max-[700px]:text-[18px]">
+            <h1 className="m-0 text-[20px] font-semibold text-muted max-[700px]:text-[18px]">
               เข้าสู่ระบบ
             </h1>
-            <p className="m-0 text-[24px] font-extrabold text-[#10231d] max-[700px]:text-[21px]">
+            <p className="m-0 text-[24px] font-extrabold text-foreground max-[700px]:text-[21px]">
               ระบบจัดการเอกสาร
             </p>
-            <p className="m-0 text-[15px] font-medium text-[#60736b] max-[700px]:text-[14px]">
+            <p className="m-0 text-[15px] font-medium text-muted max-[700px]:text-[14px]">
               บริษัท ยางไทยปักษ์ใต้ จำกัด
             </p>
           </div>
 
           {error && (
             <Alert
-              className="!rounded-full !border-[#f0b8b8] !bg-[#fff6f6] !py-[10px] text-center !text-[16px] font-semibold !text-[#943039]"
+              className="!rounded-full !border-danger !bg-danger-soft !py-[10px] text-center !text-[16px] font-semibold !text-danger"
               status="danger"
             >
               {error}
@@ -121,7 +121,7 @@ export default class LoginPage extends Component<object, LoginPageState> {
 
           <Input
             isRequired
-            inputClassName="!text-[20px] !text-[#16231e] placeholder:!text-[#7f8d87]"
+            inputClassName="!text-[20px] !text-field-foreground placeholder:!text-field-placeholder"
             inputProps={{ id: "login-userInv", autoComplete: "username" }}
             isDisabled={isSubmitting}
             label="ชื่อผู้ใช้"
@@ -131,14 +131,14 @@ export default class LoginPage extends Component<object, LoginPageState> {
             value={userInv}
             wrapperProps={{
               className:
-                "!h-[54px] !min-h-[54px] !rounded-[8px] !border !border-[#c8d3cf] !bg-white !px-[16px] focus-within:!border-[#11766f] focus-within:ring-4 focus-within:ring-[#11766f]/15",
+                "!h-[54px] !min-h-[54px] !rounded-[8px] !border !border-field-border !bg-surface !px-[16px] focus-within:!border-accent focus-within:ring-4 focus-within:ring-accent/15",
             }}
             onChange={(userInv) => this.setState({ userInv, error: "" })}
           />
 
           <Input
             isRequired
-            inputClassName="!text-[20px] !text-[#16231e] placeholder:!text-[#7f8d87]"
+            inputClassName="!text-[20px] !text-field-foreground placeholder:!text-field-placeholder"
             inputProps={{
               id: "login-password",
               autoComplete: "current-password",
@@ -153,7 +153,7 @@ export default class LoginPage extends Component<object, LoginPageState> {
                 isIconOnly
                 aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                 aria-pressed={showPassword}
-                className="!size-[30px] !min-w-0 !bg-transparent !p-0 text-[#11766f] hover:text-[#0e605a]"
+                className="!size-[30px] !min-w-0 !bg-transparent !p-0 text-accent hover:text-accent-hover"
                 type="button"
                 variant="ghost"
                 onPress={this.toggleShowPassword}
@@ -169,13 +169,13 @@ export default class LoginPage extends Component<object, LoginPageState> {
             value={password}
             wrapperProps={{
               className:
-                "!h-[54px] !min-h-[54px] !rounded-[8px] !border !border-[#c8d3cf] !bg-white !px-[16px] focus-within:!border-[#11766f] focus-within:ring-4 focus-within:ring-[#11766f]/15",
+                "!h-[54px] !min-h-[54px] !rounded-[8px] !border !border-field-border !bg-surface !px-[16px] focus-within:!border-accent focus-within:ring-4 focus-within:ring-accent/15",
             }}
             onChange={(password) => this.setState({ password, error: "" })}
           />
 
           <Button
-            className="mt-[2px] !h-[52px] w-full !rounded-[8px] !border !border-[#0e605a] !bg-[#11766f] !text-[20px] !font-black !text-white shadow-[0_10px_22px_rgba(15,118,110,0.22)] hover:enabled:-translate-y-px hover:enabled:!bg-[#0e605a] disabled:opacity-60 disabled:shadow-none"
+            className="mt-[2px] !h-[52px] w-full !rounded-[8px] !border !border-accent !bg-accent !text-[20px] !font-black !text-accent-foreground shadow-[0_10px_22px_rgba(11,107,67,0.22)] hover:enabled:-translate-y-px hover:enabled:!bg-accent-hover disabled:opacity-60 disabled:shadow-none"
             isDisabled={isSubmitting}
             type="submit"
             variant="primary"
