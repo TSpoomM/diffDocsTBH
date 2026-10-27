@@ -89,19 +89,17 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
 
   render() {
     const { isMenuOpen, isSigningOut } = this.state;
-    const compact = this.props.pathname === "/compare";
-
     return (
-      <nav className={`sticky top-0 z-40 border-b border-separator bg-surface/95 backdrop-blur ${compact ? "" : "shadow-[0_1px_12px_rgba(0,91,50,0.06)]"}`}>
-        <div className={`mx-auto flex max-w-6xl items-center justify-between px-4 sm:px-6 ${compact ? "h-16" : "h-23"}`}>
+      <nav className="sticky top-0 z-40 border-b border-separator bg-surface/95 shadow-[0_1px_12px_rgba(0,91,50,0.06)] backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link
-            className={`flex items-center gap-3 font-semibold ${compact ? "text-lg" : "ml-10 text-xl"}`}
+            className="flex items-center gap-3 text-lg font-semibold"
             href="/"
           >
             <Image
               priority
               alt="TBH"
-              className={`${compact ? "size-9" : "size-11"} object-contain`}
+              className="size-9 object-contain"
               height={44}
               src={basePathService.withBasePath("/Logo.png")}
               width={44}
