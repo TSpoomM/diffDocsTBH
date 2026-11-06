@@ -6,6 +6,7 @@ import { OcrService } from "./ocr.service";
 import { ReportService } from "./report.service";
 import { PdfTextService } from "./pdfText.service";
 import { SiBlComparerService } from "./siBlComparer.service";
+import { SiSectionService } from "./siSection.service";
 
 /** Runs a whole comparison: OCR both files, then diff them. */
 export class CompareService {
@@ -14,20 +15,26 @@ export class CompareService {
   private readonly reports = new ReportService();
   private readonly pdfText = new PdfTextService();
   private readonly siBlComparer = new SiBlComparerService();
+  private readonly siSections = new SiSectionService();
 
-  async compareSiBl(siFile: File, blFile: File, onStatus: (status: string) => void): Promise<SiBlResult> {
-    const read = (label: string, file: File) => this.pdfText.read(file, async () => {
+  async compareSiBl(siFile: File, blFile: File, onStatus: (status: string) => void,
+    requestedHeadings: string[] = []): Promise<SiBlResult> {
+    const read = (label: string, file: File) => this.pdfText.read(file, async (pages) => {
       onStatus(`${label}: reading scanned pages with OCR`);
       await this.ocr.open();
       return this.ocr.recognizePdf(file, (progress) =>
-        onStatus(`${label}: page ${progress.page}/${progress.totalPages} (${progress.status})`));
+        onStatus(`${label}: page ${progress.page}/${progress.totalPages} (${progress.status})`), pages);
     });
     try {
       onStatus("Reading SI PDF…");
       const si = await read("SI", siFile);
       onStatus("Reading BL PDF…");
       const bl = await read("BL", blFile);
-      return this.siBlComparer.compare(si, bl);
+      const siSections = this.siSections.detect(si, requestedHeadings);
+      const unmatchedSiHeadings = requestedHeadings.filter(expected =>
+        !siSections.some(section => section.expectedLabel?.toUpperCase() === expected.toUpperCase()));
+      return { ...this.siBlComparer.compare(si, bl), siSections,
+        requestedSiHeadings: requestedHeadings, unmatchedSiHeadings };
     } finally {
       await this.ocr.close();
     }

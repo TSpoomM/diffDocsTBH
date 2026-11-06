@@ -8,7 +8,7 @@ export type OcrPageModel = {
   text: string;
   confidence: number;
   lines?: OcrLineModel[];
-  textItems?: { text: string; x: number; y: number; width?: number; height?: number }[];
+  textItems?: { text: string; x: number; y: number; width?: number; height?: number; fontName?: string }[];
 };
 
 export type OcrProgressModel = {

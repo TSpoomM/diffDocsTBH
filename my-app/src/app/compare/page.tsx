@@ -7,7 +7,7 @@ import { ArrowLeftRight } from "lucide-react";
 import { FilePicker } from "@/components/compare/filePicker";
 import { SiBlPdfViewer } from "@/components/compare/siBlPdfViewer";
 import { SiBlResults } from "@/components/compare/siBlResults";
-import { Alert, Button } from "@/components/ui";
+import { Alert, Button, Modal } from "@/components/ui";
 import { CompareService } from "@/core/services/compare/compare.service";
 import { SiBlReportService } from "@/core/services/compare/siBlReport.service";
 import { SiBlSummaryService } from "@/core/services/compare/siBlSummary.service";
@@ -23,10 +23,12 @@ class ComparePage extends Component<object, ComparePageState> {
   state: ComparePageState = {
     mainFile: null,
     otherFile: null,
+    expectedHeadingsText: "",
     isBusy: false,
     status: "",
     error: "",
     siBlResult: null,
+    isResultsOpen: false,
     comparedNames: { main: "", other: "" },
   };
 
@@ -36,28 +38,29 @@ class ComparePage extends Component<object, ComparePageState> {
   }
 
   private setMainFile = (mainFile: File | null) => {
-    this.setState({ mainFile, siBlResult: null, comparedNames: { main: "", other: "" }, error: "", status: "" });
+    this.setState({ mainFile, siBlResult: null, isResultsOpen: false, comparedNames: { main: "", other: "" }, error: "", status: "" });
   };
 
   private setOtherFile = (otherFile: File | null) => {
-    this.setState({ otherFile, siBlResult: null, comparedNames: { main: "", other: "" }, error: "", status: "" });
+    this.setState({ otherFile, siBlResult: null, isResultsOpen: false, comparedNames: { main: "", other: "" }, error: "", status: "" });
   };
 
   private swapFiles = () => {
     this.setState(({ mainFile, otherFile }) => ({
-      mainFile: otherFile, otherFile: mainFile, siBlResult: null,
+      mainFile: otherFile, otherFile: mainFile, siBlResult: null, isResultsOpen: false,
       comparedNames: { main: "", other: "" }, error: "", status: "",
     }));
   };
 
   private run = async () => {
-    const { mainFile, otherFile, isBusy } = this.state;
+    const { mainFile, otherFile, isBusy, expectedHeadingsText } = this.state;
     if (!mainFile || !otherFile || isBusy) return;
 
     this.setState({
       isBusy: true,
       error: "",
       siBlResult: null,
+      isResultsOpen: false,
       comparedNames: { main: mainFile.name, other: otherFile.name },
     });
     this.sessionTimer = setInterval(() => {
@@ -69,6 +72,7 @@ class ComparePage extends Component<object, ComparePageState> {
     try {
       const siBlResult = await this.service.compareSiBl(
         mainFile, otherFile, (status) => this.setState({ status }),
+        [...new Set(expectedHeadingsText.split(/\r?\n/).map(value => value.trim()).filter(Boolean))],
       );
       this.setState({ siBlResult });
     } catch (error) {
@@ -87,7 +91,7 @@ class ComparePage extends Component<object, ComparePageState> {
   };
 
   render() {
-    const { mainFile, otherFile, isBusy, status, error, siBlResult } = this.state;
+    const { mainFile, otherFile, expectedHeadingsText, isBusy, status, error, siBlResult, isResultsOpen } = this.state;
     const counts = siBlResult ? this.summaryService.count(siBlResult) : null;
 
     return <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-8 px-4 pb-12 pt-7 sm:px-6 lg:pt-10">
@@ -114,6 +118,15 @@ class ComparePage extends Component<object, ComparePageState> {
           <FilePicker disabled={isBusy} file={otherFile} label="BL · ไฟล์ที่ต้องการตรวจ" onChange={this.setOtherFile} />
         </div>
 
+        <div className="mt-5 rounded-xl border border-separator bg-surface p-4">
+          <label htmlFor="si-expected-headings" className="block text-sm font-semibold text-foreground">หัวข้อ SI ที่ต้องการให้ระบบค้นหา</label>
+          <p className="mt-1 text-xs text-muted">ใส่หนึ่งหัวข้อต่อบรรทัด ชื่อใกล้เคียงกันได้ เว้นว่างไว้ให้ระบบค้นหาอัตโนมัติ</p>
+          <textarea id="si-expected-headings" value={expectedHeadingsText} rows={3} disabled={isBusy}
+            onChange={event => this.setState({ expectedHeadingsText: event.target.value, siBlResult: null, isResultsOpen: false })}
+            placeholder={"เช่น MARKS\nDESCRIPTION\nWEIGHT"}
+            className="mt-3 w-full resize-y rounded-lg border border-separator bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-60" />
+        </div>
+
         <div className="mt-6 flex flex-col items-center gap-3">
           <Button type="button" isDisabled={!mainFile || !otherFile || isBusy}
             variant="primary" onPress={this.run}
@@ -138,9 +151,21 @@ class ComparePage extends Component<object, ComparePageState> {
         <span className="rounded-full bg-sky-100 px-3 py-1.5 text-xs font-semibold text-sky-800">
           ตรวจด้วยคน {counts.review} รายการ
         </span>
+        <Button type="button" variant="secondary" onPress={() => this.setState({ isResultsOpen: true })}
+          className="ml-auto rounded-xl">
+          ดูรายละเอียดผลตรวจ
+        </Button>
       </div>}
-      {siBlResult && mainFile && otherFile && <SiBlPdfViewer siFile={mainFile} blFile={otherFile} checks={siBlResult.checks} />}
-      {siBlResult && <SiBlResults result={siBlResult} onDownload={this.downloadReport} />}
+      {siBlResult && mainFile && otherFile && <SiBlPdfViewer siFile={mainFile} blFile={otherFile}
+        checks={siBlResult.checks} siSections={siBlResult.siSections}
+        requestedSiHeadings={siBlResult.requestedSiHeadings}
+        unmatchedSiHeadings={siBlResult.unmatchedSiHeadings} />}
+      {siBlResult && <Modal isOpen={isResultsOpen} onOpenChange={(isOpen) => this.setState({ isResultsOpen: isOpen })}
+        title="รายละเอียดผลตรวจ" size="lg">
+        <div className="max-h-[70vh] overflow-y-auto pr-1">
+          <SiBlResults result={siBlResult} onDownload={this.downloadReport} />
+        </div>
+      </Modal>}
     </main>;
   }
 }

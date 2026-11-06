@@ -1,6 +1,6 @@
 import type { PageRect } from "./ocrPage.model";
 import type { BlTextNote } from "./blTextNote.model";
-import type { SiBlCheck, SiBlStatus } from "./siBl.model";
+import type { SiBlCheck, SiBlStatus, SiSection } from "./siBl.model";
 
 export type PdfSide = "SI" | "BL";
 
@@ -12,15 +12,18 @@ export type PdfHighlight = {
   status: SiBlStatus;
   rect: PageRect;
 };
+export type PdfHighlightGroup = { id: string; page: number; rect: PageRect;
+  label: string; checkIds: string[]; highlightIds: string[]; status: SiBlStatus };
 
 export type PdfFrameProps = {
   file: File;
   title: PdfSide;
   highlights: PdfHighlight[];
+  sections?: SiSection[];
   editable?: boolean;
   activeCheckId: string | null;
   activeSource: PdfSide | null;
-  onHighlightHover: (checkId: string | null, source: PdfSide | null) => void;
+  onHighlightSelect: (checkId: string, source: PdfSide) => void;
 };
 
 export type PdfFrameState = {
@@ -47,5 +50,7 @@ export type PdfNoteDrag = {
   moved: boolean;
 };
 
-export type SiBlPdfViewerProps = { siFile: File; blFile: File; checks: SiBlCheck[] };
-export type SiBlPdfViewerState = { activeCheckId: string | null; activeSource: PdfSide | null };
+export type SiBlPdfViewerProps = { siFile: File; blFile: File; checks: SiBlCheck[]; siSections?: SiSection[];
+  requestedSiHeadings?: string[]; unmatchedSiHeadings?: string[] };
+export type SiBlPdfViewerState = { activeCheckId: string | null; activeSource: PdfSide | null;
+  isSectionReviewOpen: boolean };

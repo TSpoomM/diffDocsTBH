@@ -34,6 +34,7 @@ export class OcrService {
   async recognizePdf(
     file: File,
     onProgress: (progress: OcrProgressModel) => void,
+    pageNumbers?: number[],
   ): Promise<OcrPageModel[]> {
     const worker = this.worker;
 
@@ -52,7 +53,7 @@ export class OcrService {
 
     try {
       const doc = await task.promise;
-      for (let n = 1; n <= doc.numPages; n++) {
+      for (const n of pageNumbers ?? Array.from({ length: doc.numPages }, (_, index) => index + 1)) {
         onProgress({ page: n, totalPages: doc.numPages, status: "rendering" });
 
         const page = await doc.getPage(n);

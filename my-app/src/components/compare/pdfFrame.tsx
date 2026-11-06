@@ -4,6 +4,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import type { BlTextNote } from "@/core/models/compare/blTextNote.model";
 import type { PdfFrameProps, PdfFrameState, PdfNoteDrag } from "@/core/models/compare/pdfViewer.model";
 import { BlTextOverlayService } from "@/core/services/compare/blTextOverlay.service";
+import { SiBlHighlightService } from "@/core/services/compare/siBlHighlight.service";
 import { Component, createRef } from "react";
 import { ChevronLeft, ChevronRight, Download, Maximize2, Minus, Plus, Type } from "lucide-react";
 
@@ -12,6 +13,7 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
   private readonly canvasRef = createRef<HTMLCanvasElement>();
   private readonly pageAreaRef = createRef<HTMLDivElement>();
   private readonly editorRef = createRef<HTMLTextAreaElement>();
+  private readonly highlightService = new SiBlHighlightService();
   private drag: PdfNoteDrag | null = null;
   private loadingTask: ReturnType<typeof import("pdfjs-dist").getDocument> | null = null;
   private document: PDFDocumentProxy | null = null;
@@ -238,6 +240,8 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
     const { file, title, highlights } = this.props;
     const { page, totalPages, zoomPercent, loading, error } = this.state;
     const visibleHighlights = loading ? [] : highlights.filter(highlight => highlight.page === page);
+    const sectionGroups = this.highlightService.sectionGroups(visibleHighlights, this.props.sections ?? []);
+    const groupedIds = new Set(sectionGroups.flatMap(group => group.highlightIds));
     return <section className="min-w-0" aria-label={`${title} PDF`}>
       <h3 className="mb-1 font-semibold">{title}</h3>
       <p className="mb-2 truncate text-xs text-muted" title={file.name}>{file.name}</p>
@@ -289,26 +293,38 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
           <div onClick={this.addNote}
             className={`relative mx-auto w-max ${this.state.adding ? "cursor-crosshair" : ""}`}>
             <canvas ref={this.canvasRef} aria-label={`${title} หน้า ${page}`} className="block bg-white shadow" />
+            {sectionGroups.map(group => {
+              const active = Boolean(this.props.activeCheckId && group.checkIds.includes(this.props.activeCheckId));
+              const tone = group.status === "matched" ? "border-green-700" :
+                group.status === "conflict" ? "border-red-700" :
+                group.status === "missing" ? "border-amber-700" : "border-blue-700";
+              return <div key={group.id} aria-hidden="true" title={group.label}
+                className={`pointer-events-none absolute z-10 rounded-md border-2 ${tone} ${active ? "ring-4 ring-zinc-900/70" : ""}`}
+                style={{ left: `calc(${group.rect.x * 100}% - 3px)`,
+                  top: `calc(${group.rect.y * 100}% - 3px)`,
+                  width: `calc(${group.rect.width * 100}% + 6px)`,
+                  height: `calc(${group.rect.height * 100}% + 6px)` }} />;
+            })}
             {visibleHighlights.map(highlight => {
               const wholePage = highlight.rect.width > 0.9 && highlight.rect.height > 0.9;
+              const grouped = groupedIds.has(highlight.id);
               const active = this.props.activeCheckId === highlight.checkId;
               const subdued = Boolean(this.props.activeCheckId && !active);
-              const tone = highlight.status === "matched" ? "border-green-700 bg-green-600/35" :
-                highlight.status === "conflict" ? "border-red-700 bg-red-600/30" :
-                highlight.status === "missing" ? "border-amber-700 bg-amber-500/40" :
-                  wholePage ? "border-blue-700" : "border-blue-700 bg-blue-500/30";
+              const stack = active ? "z-30" : grouped ? "z-20" : "z-10";
+              const tone = highlight.status === "matched" ? `${grouped ? "" : "border-green-700"} bg-green-600/35` :
+                highlight.status === "conflict" ? `${grouped ? "" : "border-red-700"} bg-red-600/30` :
+                highlight.status === "missing" ? `${grouped ? "" : "border-amber-700"} bg-amber-500/40` :
+                  wholePage ? "border-blue-700" : `${grouped ? "" : "border-blue-700"} bg-blue-500/30`;
               return <button key={highlight.id} type="button"
                 aria-label={`${title} หน้า ${page}: ${highlight.label}`}
                 title={`${highlight.label} · ${title} หน้า ${page}`}
-                onMouseEnter={() => this.props.onHighlightHover(highlight.checkId, title)}
-                onMouseLeave={() => this.props.onHighlightHover(null, null)}
-                onFocus={() => this.props.onHighlightHover(highlight.checkId, title)}
-                onBlur={() => this.props.onHighlightHover(null, null)}
-                className={`absolute rounded-sm border-2 transition-[box-shadow,background-color,opacity] duration-150 ${tone} ${active ? "z-30 ring-4 ring-zinc-900/70 shadow-[0_0_0_5px_rgba(255,255,255,0.95)]" : "z-10"} ${subdued ? "opacity-35" : ""} ${wholePage || this.state.adding ? "pointer-events-none" : "cursor-help"}`}
-                style={{ left: `calc(${highlight.rect.x * 100}% - ${wholePage ? 0 : 4}px)`,
-                  top: `calc(${highlight.rect.y * 100}% - ${wholePage ? 0 : 4}px)`,
-                  width: `calc(${highlight.rect.width * 100}% + ${wholePage ? 0 : 8}px)`,
-                  height: `calc(${highlight.rect.height * 100}% + ${wholePage ? 0 : 8}px)` }}>
+                aria-pressed={active}
+                onClick={event => { event.stopPropagation(); this.props.onHighlightSelect(highlight.checkId, title); }}
+                className={`absolute rounded-sm ${grouped ? "" : "border-2"} ${stack} transition-[box-shadow,background-color,opacity] duration-150 hover:z-20 hover:ring-2 hover:ring-zinc-900/50 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-zinc-900 ${tone} ${active ? "ring-2 ring-zinc-900/70 shadow-[0_0_0_3px_rgba(255,255,255,0.95)]" : ""} ${subdued ? "opacity-35" : ""} ${wholePage || this.state.adding ? "pointer-events-none" : "cursor-pointer"}`}
+                style={{ left: `calc(${highlight.rect.x * 100}% - ${wholePage || grouped ? 0 : 2}px)`,
+                  top: `calc(${highlight.rect.y * 100}% - ${wholePage || grouped ? 0 : 2}px)`,
+                  width: `calc(${highlight.rect.width * 100}% + ${wholePage || grouped ? 0 : 4}px)`,
+                  height: `calc(${highlight.rect.height * 100}% + ${wholePage || grouped ? 0 : 4}px)` }}>
                 {active && <span aria-hidden="true" className="pointer-events-none absolute left-0 top-full mt-1 w-max max-w-48 rounded bg-zinc-900 px-2 py-1 text-left text-xs font-semibold text-white shadow-lg">{highlight.label}</span>}
               </button>;
             })}
