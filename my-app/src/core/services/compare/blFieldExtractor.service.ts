@@ -1,0 +1,251 @@
+import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
+import type { DetectedHeading } from "@/core/models/compare/siBl.model";
+import type { BlFieldValue, BlFormTemplate, BoxRect, Located, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
+import { DocLayoutService } from "./docLayout.service";
+import { BL_FORM_TEMPLATES, BL_GOODS_HEADINGS, BL_NOT_HEADINGS, BL_OTHER_HEADINGS, SHIPPED_ON_BOARD, SI_BL_FIELDS } from "./siBlFields";
+import { SiBlValueService } from "./siBlValue.service";
+
+/** `template` is set when the BL is a scan of a printed form whose layout we know. */
+export type BlDocument = { segments: Segment[]; headings: Set<Segment>; blocks: Segment[][]; rows: TextRun[]; template?: BlFormTemplate };
+
+/**
+ * Reads a BL as a form of boxes: a heading, and the text under it until the
+ * next heading below or beside it. Works on any carrier's layout because it
+ * uses positions, not the order text happens to come out of the PDF.
+ */
+export class BlFieldExtractorService {
+  private readonly layout = new DocLayoutService();
+  private static readonly ALIASES = [...SI_BL_FIELDS.flatMap(field => field.bl.labels ?? []), ...BL_OTHER_HEADINGS];
+
+  /**
+   * A known heading at the start of a line. Typed content such as "QUANTITY: 201.6MT" or
+   * "GROSS WEIGHT:" (value on the next line) is not a heading: printed box titles carry
+   * neither figures after the title nor a trailing colon.
+   */
+  private static isAliasHeading(text: string): boolean {
+    if (/:\s*$/.test(text) || BL_NOT_HEADINGS.some(pattern => pattern.test(text.trim()))) return false;
+    const value = DocLayoutService.normalize(text);
+    return BlFieldExtractorService.ALIASES.some(alias => {
+      const key = DocLayoutService.normalize(alias);
+      return (value === key || value.startsWith(`${key} `)) && !/\d/.test(value.slice(key.length));
+    });
+  }
+
+  /**
+   * Text-layer BLs print every box title in one font, distinct from the typed content.
+   * When that font is clear, it decides what is a heading (catching titles not in the
+   * dictionary); scanned BLs fall back to the dictionary alone.
+   */
+  private static headingFont(segments: Segment[], aliasHeadings: Segment[]): string | null {
+    const fonts = new Map<string, number>();
+    aliasHeadings.flatMap(segment => segment.run.spans).forEach(({ item }) => {
+      if (item.fontName) fonts.set(item.fontName, (fonts.get(item.fontName) ?? 0) + 1);
+    });
+    const font = [...fonts].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const items = segments.flatMap(segment => segment.run.spans).filter(span => span.item.fontName);
+    const share = items.filter(span => span.item.fontName === font).length / (items.length || 1);
+    return font && share < 0.6 ? font : null;
+  }
+
+  /**
+   * Most of the segment's letters are in `font`. A box title may carry a symbol from another
+   * font ("Merchant＇s", "M³"), and it must still count as a heading or it stops bounding its box.
+   */
+  private static mostlyInFont(segment: Segment, font: string): boolean {
+    const length = (spans: Segment["run"]["spans"]) => spans.reduce((sum, span) => sum + span.end - span.start, 0);
+    return length(segment.run.spans.filter(span => span.item.fontName === font)) > length(segment.run.spans) / 2;
+  }
+
+  read(pages: OcrPageModel[]): BlDocument {
+    const segments = pages.flatMap(page => this.layout.segments(page));
+    const aliasHeadings = segments.filter(segment => BlFieldExtractorService.isAliasHeading(segment.text));
+    const font = BlFieldExtractorService.headingFont(segments, aliasHeadings);
+    const headings = new Set(font ? segments.filter(segment => BlFieldExtractorService.mostlyInFont(segment, font)) :
+      aliasHeadings);
+    return { segments, headings, blocks: this.layout.blocks(segments), rows: this.layout.rows(segments),
+      template: BlFieldExtractorService.template(pages) };
+  }
+
+  /** True for a bill of lading (or sea waybill), false for a shipping instruction. */
+  static looksLikeBl(pages: OcrPageModel[]): boolean {
+    const text = pages.map(page => page.text).join(" ");
+    if (/SHIPPING\s+INSTRUCTION/i.test(text)) return false;
+    return /BILL\s+OF\s+LADING|SEA\s*WAY\s*BILL/i.test(text);
+  }
+
+  /** A known printed form, recognised only on pages read by OCR (a text-layer draft has its own layout). */
+  private static template(pages: OcrPageModel[]): BlFormTemplate | undefined {
+    const scanned = pages.filter(page => page.textItems?.length && page.textItems.every(item => !item.fontName));
+    const text = scanned.map(page => page.text).join(" ");
+    return BL_FORM_TEMPLATES.find(template => template.detect.test(text) &&
+      scanned.some(page => page.page === template.page));
+  }
+
+  private static inside(segment: Segment, box: BoxRect): boolean {
+    const x = (segment.x + segment.right) / 2;
+    const y = (segment.y + segment.bottom) / 2;
+    return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+  }
+
+  /** The field's box on a recognised form: its text, or the empty box itself. */
+  private fromTemplate(doc: BlDocument, field: SiBlFieldDef): BlFieldValue | null {
+    const box = doc.template?.boxes[field.id];
+    if (!doc.template || !box) return null;
+    const page = doc.template.page;
+    const content = doc.segments.filter(segment => segment.page === page && BlFieldExtractorService.inside(segment, box));
+    if (!content.length) return { run: { text: "", spans: [] }, page, located: [], emptyBox: { page, rect: box } };
+    const run = DocLayoutService.joinRuns(DocLayoutService.readingOrder(content).map(segment => segment.run));
+    return { run, page, located: DocLayoutService.locateAll(run) };
+  }
+
+  /** Lines, then paragraphs: where patterns and phrases are searched. */
+  private static searchRuns(doc: BlDocument): TextRun[] {
+    return [...doc.rows, ...doc.blocks.filter(block => block.length > 1)
+      .map(block => DocLayoutService.joinRuns(block.map(segment => segment.run)))];
+  }
+
+  /** Text inside the box under `label`. */
+  private box(doc: BlDocument, label: Segment): Segment[] {
+    const headings = [...doc.headings].filter(heading => heading.page === label.page && heading !== label);
+    const left = label.x - 0.02;
+    // The box ends at the next title on its row; with none there (the last box of a row whose
+    // neighbour has no title), the column edges of the row just above stand in for it.
+    const right = Math.min(1, ...headings.filter(heading => heading.x > label.x + 0.03 &&
+      (Math.abs(heading.y - label.y) < 0.012 || (label.y - heading.y > 0 && label.y - heading.y < 0.03)))
+      .map(heading => heading.x - 0.005));
+    const bottom = Math.min(label.y + 0.2, ...headings.filter(heading => heading.y > label.y + 0.004 &&
+      heading.right > left && heading.x < right).map(heading => heading.y));
+    // Typed values often start inside the title's own line height (Evergreen: the value sits
+    // 0.003 below the tiny title), so only text clearly above the title's top is left out.
+    const top = label.y + (label.bottom - label.y) * 0.2;
+    // Right-aligned figures ("203,360.000 KGS" under "Gross Weight (KGS)") may start left of
+    // the title, so a segment whose middle is inside the box belongs to it too.
+    const inColumn = (segment: Segment) => (segment.x >= left || (segment.x + segment.right) / 2 >= label.x) && segment.x < right;
+    return doc.segments.filter(segment => segment.page === label.page && !doc.headings.has(segment) &&
+      inColumn(segment) && segment.y > top && segment.y < bottom - 0.001);
+  }
+
+  /** Every box title of the BL with the text read inside its box, in reading order, and the field it feeds. */
+  headings(doc: BlDocument): DetectedHeading[] {
+    return DocLayoutService.readingOrder([...doc.headings]).map(heading => ({
+      page: heading.page,
+      title: heading.text,
+      value: DocLayoutService.readingOrder(this.box(doc, heading)).map(segment => segment.text).join(" "),
+      fieldId: SI_BL_FIELDS.find(field => (field.bl.labels ?? []).some(alias => DocLayoutService.startsWithAlias(heading.text, alias)))?.id ?? null,
+    }));
+  }
+
+  private fromBoxes(doc: BlDocument, field: SiBlFieldDef): { values: BlFieldValue[]; emptyBox?: Located } {
+    const labels = [...doc.headings].filter(heading =>
+      (field.bl.labels ?? []).some(alias => DocLayoutService.startsWithAlias(heading.text, alias)))
+      .sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x);
+    let emptyBox: Located | undefined;
+    const values = labels.flatMap(label => {
+      const content = this.box(doc, label);
+      if (!content.length) {
+        emptyBox ??= { page: label.page, rect: { x: label.x, y: label.y, width: label.right - label.x, height: label.bottom - label.y } };
+        return [];
+      }
+      const run = DocLayoutService.joinRuns(DocLayoutService.readingOrder(content).map(segment => segment.run));
+      return [{ run, page: label.page, located: DocLayoutService.locateAll(run) }];
+    });
+    return { values, emptyBox };
+  }
+
+  private fromPatterns(doc: BlDocument, field: SiBlFieldDef): BlFieldValue[] {
+    const runs = [...doc.segments.map(segment => segment.run), ...BlFieldExtractorService.searchRuns(doc)];
+    return (field.bl.patterns ?? []).flatMap(pattern => runs.flatMap(run => {
+      const match = run.text.match(pattern);
+      if (!match || match.index === undefined) return [];
+      const captured = match[1] ?? match[0];
+      const start = match.index + match[0].indexOf(captured);
+      const located = DocLayoutService.locate(run, start, start + captured.length);
+      return [{ run: DocLayoutService.slice(run, start, start + captured.length),
+        page: located[0]?.page ?? run.spans[0].item.page, located }];
+    }));
+  }
+
+  /** Last resort for identifiers: does the SI value appear anywhere in the BL? */
+  private fromSiValue(doc: BlDocument, siValue: string): BlFieldValue[] {
+    const needle = siValue.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (needle.length < 6) return [];
+    const segment = doc.segments.find(candidate => candidate.text.toUpperCase().replace(/[^A-Z0-9]/g, "").includes(needle));
+    return segment ? [{ run: segment.run, page: segment.page, located: DocLayoutService.locateAll(segment.run) }] : [];
+  }
+
+  /** The BL's value for a field, or a pointer to its empty box, or null when the BL has no such box. */
+  field(doc: BlDocument, field: SiBlFieldDef, siValue?: string): BlFieldValue | null {
+    const templated = this.fromTemplate(doc, field);
+    if (templated?.run.text) return templated;
+    const { values: boxed, emptyBox: headedBox } = this.fromBoxes(doc, field);
+    const emptyBox = templated?.emptyBox ?? headedBox;
+    const candidates = [...boxed, ...this.fromPatterns(doc, field)];
+    if (!candidates.length && field.bl.searchSiValue && siValue) candidates.push(...this.fromSiValue(doc, siValue));
+    if (field.bl.pick === "maxNumber") {
+      const numbered = candidates.map(value => ({ value, number: SiBlValueService.number(value.run.text) }))
+        .filter((entry): entry is { value: BlFieldValue; number: number } => entry.number !== null)
+        .sort((a, b) => b.number - a.number);
+      if (numbered.length) return numbered[0].value;
+    } else if (candidates.length) {
+      return candidates[0];
+    }
+    return emptyBox ? { run: { text: "", spans: [] }, page: emptyBox.page, located: [], emptyBox } : null;
+  }
+
+  /**
+   * Where `phrase` appears on the BL as consecutive words, within one line or one paragraph
+   * (so a phrase wrapped over two lines is still found). Spacing and number format are ignored.
+   */
+  findPhrase(doc: BlDocument, phrase: string): BlFieldValue | null {
+    return BlFieldExtractorService.findPhraseIn([...doc.segments.map(segment => segment.run), ...BlFieldExtractorService.searchRuns(doc)], phrase);
+  }
+
+  /** The first of `runs` holding `phrase` as consecutive words, and where in it. */
+  static findPhraseIn(runs: TextRun[], phrase: string): BlFieldValue | null {
+    const wanted = SiBlValueService.tokens(phrase).map(token => token.key);
+    if (!wanted.length) return null;
+    for (const run of runs) {
+      const tokens = SiBlValueService.tokens(run.text);
+      for (let start = 0; start + wanted.length <= tokens.length; start++) {
+        if (wanted.every((key, offset) => tokens[start + offset].key === key)) {
+          const from = tokens[start].start;
+          const to = tokens[start + wanted.length - 1].end;
+          const located = DocLayoutService.locate(run, from, to);
+          return { run: DocLayoutService.slice(run, from, to), page: located[0]?.page ?? 1, located };
+        }
+      }
+    }
+    return null;
+  }
+
+  /** "SHIPPED ON BOARD BY <vessel> AT <port>", possibly wrapped over lines: the two parts with their positions. */
+  shippedOnBoard(doc: BlDocument): { vessel: BlFieldValue; port: BlFieldValue } | null {
+    for (const run of BlFieldExtractorService.searchRuns(doc)) {
+      const match = run.text.match(SHIPPED_ON_BOARD);
+      if (!match || match.index === undefined) continue;
+      const vesselStart = match.index + match[0].indexOf(match[1]);
+      const portStart = run.text.indexOf(match[2], vesselStart + match[1].length);
+      const part = (start: number, length: number): BlFieldValue => {
+        const located = DocLayoutService.locate(run, start, start + length);
+        return { run: DocLayoutService.slice(run, start, start + length), page: located[0]?.page ?? 1, located };
+      };
+      return { vessel: part(vesselStart, match[1].length), port: part(portStart, match[2].length) };
+    }
+    return null;
+  }
+
+  /** Paragraphs inside the cargo particulars table(s), on every page. */
+  goodsBlocks(doc: BlDocument): Segment[][] {
+    const tops = new Map<number, number>();
+    for (const heading of doc.headings) {
+      if (BL_GOODS_HEADINGS.some(alias => DocLayoutService.startsWithAlias(heading.text, alias))) {
+        tops.set(heading.page, Math.min(tops.get(heading.page) ?? 1, heading.y));
+      }
+    }
+    // On a recognised form, text inside a field box belongs to that field, not to the goods.
+    const boxes = Object.values(doc.template?.boxes ?? {});
+    const content = doc.segments.filter(segment => !doc.headings.has(segment) && segment.y > (tops.get(segment.page) ?? 0) &&
+      !(segment.page === doc.template?.page && boxes.some(box => BlFieldExtractorService.inside(segment, box))));
+    return this.layout.blocks(content);
+  }
+}

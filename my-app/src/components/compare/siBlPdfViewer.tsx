@@ -47,7 +47,7 @@ export class SiBlPdfViewer extends Component<SiBlPdfViewerProps, SiBlPdfViewerSt
           onHighlightSelect={this.selectHighlight} />
       </div>
       <p className="mt-2 text-center text-xs text-green-800">สีเขียว: ข้อความที่ตรวจพบว่าตรงกัน แสดงตำแหน่งทั้ง SI และ BL</p>
-      <p className="mt-2 text-center text-xs text-muted">สีแดง: ขัดแย้งใน BL · สีเหลือง: ไม่พบใน BL จึงชี้ต้นทางบน SI · สีฟ้า: ตรวจด้วยคนทั้งสองฝั่ง</p>
+      <p className="mt-2 text-center text-xs text-muted">สีแดง: ไม่ตรงกัน ชี้คำที่ต่างกันทั้งสองฝั่ง · สีเหลือง: ไม่พบใน BL จึงชี้ต้นทางบน SI · สีฟ้า: ตรวจด้วยคน</p>
       {siSections?.length ? <p className="mt-2 text-center text-xs text-muted">กรอบใหญ่ใน SI คือหัวข้อของเอกสาร สีกรอบแสดงผลที่ต้องตรวจมากที่สุดในหัวข้อนั้น</p> : null}
       <p className="mt-2 text-center text-xs text-muted">คลิกกรอบข้อความเพื่อเลือกและแสดงตำแหน่งที่เกี่ยวข้องในเอกสารอีกฝั่ง คลิกซ้ำเพื่อยกเลิก</p>
       <Modal isOpen={this.state.isSectionReviewOpen}

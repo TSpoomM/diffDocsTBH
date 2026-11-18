@@ -12,6 +12,7 @@
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
 		"migrate:login-rate-limit": "node scripts/migrations/login-rate-limit.mjs --apply",
+		"migrate:customer-check-profile": "node scripts/migrations/customer-check-profile.mjs --apply",
 		"postinstall": "node scripts/copy-ocr-assets.mjs"
 	},
 	"dependencies": {

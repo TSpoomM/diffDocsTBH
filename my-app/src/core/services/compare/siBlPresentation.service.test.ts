@@ -21,12 +21,18 @@ const result: SiBlResult = {
 };
 
 describe("SI/BL presentation services", () => {
-  it("projects only the evidence visible on each PDF", () => {
+  it("projects the evidence each check carries for each PDF", () => {
     const service = new SiBlHighlightService();
     expect(service.forSide(result.checks, "SI").map(item => [item.checkId, item.page]))
-      .toEqual([["same", 1], ["absent", 1], ["manual", 1]]);
+      .toEqual([["same", 1], ["different", 1], ["absent", 1], ["manual", 1]]);
     expect(service.forSide(result.checks, "BL").map(item => [item.checkId, item.page]))
       .toEqual([["same", 2], ["different", 1], ["manual", 1]]);
+  });
+
+  it("places evidence that spans pages on each rect's own page", () => {
+    const highlights = new SiBlHighlightService().forSide([{ id: "marks", label: "Marks", expected: "A", actual: "A",
+      status: "matched", siPage: 1, blPage: 1, blRects: [rect, { ...rect, y: 0.1 }], blRectPages: [1, 2] }], "BL");
+    expect(highlights.map(item => item.page)).toEqual([1, 2]);
   });
 
   it("uses one border for adjacent evidence in the same check while keeping separate checks selectable", () => {

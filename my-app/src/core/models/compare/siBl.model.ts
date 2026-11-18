@@ -1,3 +1,4 @@
+import type { AppliedProfile } from "./customerProfile.model";
 import type { PageRect } from "./ocrPage.model";
 
 export type SiBlStatus = "matched" | "conflict" | "missing" | "review";
@@ -5,6 +6,9 @@ export type SiBlStatus = "matched" | "conflict" | "missing" | "review";
 export type SiBlStatusCounts = Record<SiBlStatus, number>;
 export type SiSection = { id: string; label: string; page: number; x: number; y: number;
   left: number; right: number; bottom: number; contentLines: string[]; expectedLabel?: string };
+
+/** One run of words in a word-level diff: in both, only in SI ("missing"), or only in BL ("extra"). */
+export type SiBlDiffPart = { text: string; kind: "same" | "missing" | "extra" };
 
 export type SiBlCheck = {
   id: string;
@@ -16,11 +20,24 @@ export type SiBlCheck = {
   blPage: number | null;
   siRects?: PageRect[];
   blRects?: PageRect[];
+  /** Page of each rect when evidence spans pages; defaults to siPage / blPage. */
+  siRectPages?: number[];
+  blRectPages?: number[];
+  diff?: SiBlDiffPart[];
   note?: string;
 };
 
+/** A heading the reader found in a document, the text it read under it, and the field it stands for (null = not compared). */
+export type DetectedHeading = { page: number; title: string; value: string; fieldId: string | null };
+
 export type SiBlResult = {
+  /** Every heading each document was split into, for checking the reader (debug list on the results page). */
+  headings?: { reference: DetectedHeading[]; bl: DetectedHeading[] };
   checks: SiBlCheck[];
+  /** The customer check list used, if any. */
+  profile?: AppliedProfile;
+  /** What the left-hand document turned out to be: an SI, or a BL (e.g. a confirmed BL checked against a new draft). */
+  referenceKind?: "SI" | "BL";
   siPages: number;
   blPages: number;
   siSections?: SiSection[];

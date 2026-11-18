@@ -1,5 +1,6 @@
 import type { Bbox, Worker } from "tesseract.js";
 import { basePathService } from "@/core/services/client/basePath.service";
+import { OcrImage } from "./ocrImage";
 import type {
   OcrPageModel,
   OcrProgressModel,
@@ -8,7 +9,8 @@ import type {
 
 /** Browser-side OCR: renders PDF pages with pdf.js and reads them with Tesseract (English). */
 export class OcrService {
-  private static readonly RENDER_SCALE = 2;
+  /** 3 rather than 2: carrier forms use small typewriter text; at 2 digits blur (0576 read as 8576). */
+  private static readonly RENDER_SCALE = 3;
 
   private worker: Worker | null = null;
 
@@ -63,6 +65,11 @@ export class OcrService {
           canvas.width = Math.ceil(viewport.width);
           canvas.height = Math.ceil(viewport.height);
           await page.render({ canvas, viewport }).promise;
+          const context = canvas.getContext?.("2d", { willReadFrequently: true });
+          if (context) {
+            const image = context.getImageData(0, 0, canvas.width, canvas.height);
+            if (OcrImage.inkOnly(image.data)) context.putImageData(image, 0, 0);
+          }
 
           onProgress({
             page: n,

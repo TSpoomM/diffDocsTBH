@@ -65,23 +65,30 @@ export class SiBlHighlightService {
     });
   }
 
+  /**
+   * Draws the evidence each check carries for this side. The comparer decides what that is
+   * (e.g. for a conflict, the SI words absent from the BL and the BL words absent from the SI).
+   */
   forSide(checks: SiBlCheck[], side: PdfSide): PdfHighlight[] {
     return checks.flatMap(check => {
-      const visible = side === "SI"
-        ? check.status === "matched" || check.status === "missing" || check.status === "review"
-        : check.status === "matched" || check.status === "conflict" || check.status === "review";
-      if (!visible) return [];
       const rects = side === "SI" ? check.siRects : check.blRects;
-      const page = side === "SI" ? check.siPage : check.blPage;
-      if (!rects?.length || page === null) return [];
-      return SiBlHighlightService.mergeAdjacent(rects).map((rect, index) => ({
-        id: `${check.id}-${side.toLowerCase()}-${index}`,
+      const rectPages = side === "SI" ? check.siRectPages : check.blRectPages;
+      const fallbackPage = side === "SI" ? check.siPage : check.blPage;
+      if (!rects?.length) return [];
+      const byPage = new Map<number, PageRect[]>();
+      rects.forEach((rect, index) => {
+        const page = rectPages?.[index] ?? fallbackPage;
+        if (page !== null) byPage.set(page, [...(byPage.get(page) ?? []), rect]);
+      });
+      let index = 0;
+      return [...byPage].flatMap(([page, pageRects]) => SiBlHighlightService.mergeAdjacent(pageRects).map(rect => ({
+        id: `${check.id}-${side.toLowerCase()}-${index++}`,
         checkId: check.id,
         label: check.label,
         page,
         status: check.status,
         rect,
-      }));
+      })));
     });
   }
 }

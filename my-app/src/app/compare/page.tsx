@@ -1,13 +1,15 @@
 "use client";
 
-import type { ComparePageState } from "@/core/models/compare/comparePage.model";
+import type { ComparePageState, CustomerSelection } from "@/core/models/compare/comparePage.model";
 import { Component } from "react";
+import Link from "next/link";
 import { ArrowLeftRight } from "lucide-react";
 
 import { FilePicker } from "@/components/compare/filePicker";
 import { SiBlPdfViewer } from "@/components/compare/siBlPdfViewer";
 import { SiBlResults } from "@/components/compare/siBlResults";
-import { Alert, Button, Modal } from "@/components/ui";
+import { Alert, Button, Modal, Select } from "@/components/ui";
+import { customerProfileApiService } from "@/core/services/client/customerProfile-api.service";
 import { CompareService } from "@/core/services/compare/compare.service";
 import { SiBlReportService } from "@/core/services/compare/siBlReport.service";
 import { SiBlSummaryService } from "@/core/services/compare/siBlSummary.service";
@@ -21,6 +23,8 @@ class ComparePage extends Component<object, ComparePageState> {
   private sessionTimer: ReturnType<typeof setInterval> | null = null;
 
   state: ComparePageState = {
+    profiles: [],
+    customerSelection: "auto",
     mainFile: null,
     otherFile: null,
     expectedHeadingsText: "",
@@ -31,6 +35,11 @@ class ComparePage extends Component<object, ComparePageState> {
     isResultsOpen: false,
     comparedNames: { main: "", other: "" },
   };
+
+  componentDidMount() {
+    // Without the lists (e.g. table not migrated yet) comparisons still run every check.
+    customerProfileApiService.list().then(profiles => this.setState({ profiles })).catch(() => undefined);
+  }
 
   componentWillUnmount() {
     if (this.sessionTimer) clearInterval(this.sessionTimer);
@@ -53,7 +62,7 @@ class ComparePage extends Component<object, ComparePageState> {
   };
 
   private run = async () => {
-    const { mainFile, otherFile, isBusy, expectedHeadingsText } = this.state;
+    const { mainFile, otherFile, isBusy, expectedHeadingsText, profiles, customerSelection } = this.state;
     if (!mainFile || !otherFile || isBusy) return;
 
     this.setState({
@@ -73,6 +82,8 @@ class ComparePage extends Component<object, ComparePageState> {
       const siBlResult = await this.service.compareSiBl(
         mainFile, otherFile, (status) => this.setState({ status }),
         [...new Set(expectedHeadingsText.split(/\r?\n/).map(value => value.trim()).filter(Boolean))],
+        { profiles, autoDetect: customerSelection === "auto",
+          selected: profiles.find(profile => String(profile.id) === customerSelection) ?? null },
       );
       this.setState({ siBlResult });
     } catch (error) {
@@ -91,7 +102,8 @@ class ComparePage extends Component<object, ComparePageState> {
   };
 
   render() {
-    const { mainFile, otherFile, expectedHeadingsText, isBusy, status, error, siBlResult, isResultsOpen } = this.state;
+    const { mainFile, otherFile, expectedHeadingsText, isBusy, status, error, siBlResult, isResultsOpen,
+      profiles, customerSelection } = this.state;
     const counts = siBlResult ? this.summaryService.count(siBlResult) : null;
 
     return <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-8 px-4 pb-12 pt-7 sm:px-6 lg:pt-10">
@@ -101,12 +113,12 @@ class ComparePage extends Component<object, ComparePageState> {
             เปรียบเทียบเอกสาร SI กับ BL
           </h1>
           <p className="mx-auto mt-2 max-w-2xl text-sm text-muted sm:text-base">
-            อัปโหลด PDF ทั้งสองไฟล์เพื่อตรวจเนื้อหาตามหัวข้อ โดยใช้ SI เป็นเอกสารหลัก
+            อัปโหลด PDF ทั้งสองไฟล์เพื่อตรวจเนื้อหาตามหัวข้อ ไฟล์ซ้ายเป็นต้นฉบับ: SI หรือ BL ที่ยืนยันแล้ว (ระบบดูให้เองว่าเป็นเอกสารแบบไหน)
           </p>
         </div>
 
         <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_3.25rem_minmax(0,1fr)] md:gap-4">
-          <FilePicker disabled={isBusy} file={mainFile} label="SI · ไฟล์ต้นฉบับ" onChange={this.setMainFile} />
+          <FilePicker disabled={isBusy} file={mainFile} label="ต้นฉบับ · SI หรือ BL ที่ยืนยันแล้ว" onChange={this.setMainFile} />
           <div className="flex justify-center pb-1 md:pb-15">
             <Button type="button" variant="outline" isIconOnly
               aria-label="สลับไฟล์ SI และ BL"
@@ -116,6 +128,19 @@ class ComparePage extends Component<object, ComparePageState> {
             </Button>
           </div>
           <FilePicker disabled={isBusy} file={otherFile} label="BL · ไฟล์ที่ต้องการตรวจ" onChange={this.setOtherFile} />
+        </div>
+
+        <div className="mt-5 rounded-xl border border-separator bg-surface p-4">
+          <Select label="ลูกค้า (รายการที่ต้องตรวจ)" isDisabled={isBusy} value={customerSelection}
+            description={<>เลือกลูกค้าเพื่อตรวจเฉพาะหัวข้อของลูกค้านั้น จัดการรายการได้ที่ <Link href="/customers" className="text-accent underline">รายการตรวจตามลูกค้า</Link></>}
+            options={[
+              { id: "auto", label: "ตรวจหาลูกค้าจาก SI อัตโนมัติ" },
+              { id: "all", label: "ไม่ระบุลูกค้า (ตรวจทุกหัวข้อ)" },
+              ...profiles.map(profile => ({ id: String(profile.id), label: profile.name })),
+            ]}
+            onSelectionChange={key => {
+              if (key) this.setState({ customerSelection: key as CustomerSelection, siBlResult: null, isResultsOpen: false });
+            }} />
         </div>
 
         <div className="mt-5 rounded-xl border border-separator bg-surface p-4">
@@ -138,6 +163,14 @@ class ComparePage extends Component<object, ComparePageState> {
       </section>
 
       {error && <Alert status="danger">ข้อผิดพลาด: {error}</Alert>}
+      {siBlResult && <p className="mx-auto w-full max-w-6xl text-sm text-muted">
+        <span className="font-semibold text-foreground">
+          {siBlResult.referenceKind === "BL" ? "เทียบ BL ต้นฉบับกับ BL ที่ตรวจ" : "เทียบ SI กับ BL"}
+        </span>{" · "}
+        {siBlResult.profile ? <>ใช้รายการตรวจของ <span className="font-semibold text-foreground">{siBlResult.profile.name}</span>
+          {siBlResult.profile.source === "detected" ? " (ระบบพบจากข้อความในเอกสาร)" : " (เลือกเอง)"}</> :
+          customerSelection === "auto" && profiles.length ? "ไม่พบลูกค้าที่ตรงกับเอกสาร จึงตรวจทุกหัวข้อ" : "ตรวจทุกหัวข้อ"}
+      </p>}
       {counts && <div className="mx-auto flex w-full max-w-6xl flex-wrap gap-2" aria-label="สรุปผลการตรวจ">
         <span className="rounded-full bg-green-100 px-3 py-1.5 text-xs font-semibold text-green-800">
           ตรงกัน {counts.matched} รายการ

@@ -9,6 +9,7 @@ export const siteConfig = {
   navItems: [
     { href: "/", label: "Home" },
     { href: "/compare", label: "Compare" },
+    { href: "/customers", label: "Customers" },
     { href: "/sandbox", label: "Sandbox" },
   ] satisfies NavItem[],
 };
