@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, type FormEvent } from "react";
-import { Alert, Autocomplete, Button, Card, Modal, Select } from "@/components/ui";
+import { Autocomplete, Button, Card, Modal, Select, Toast } from "@/components/ui";
 import { adminApiService } from "@/core/services/client/admin-api.service";
 import { sessionApiService } from "@/core/services/client/session-api.service";
 import type { AdminRole, AdminUser, EmployeeOption } from "@/core/models/admin";
@@ -17,15 +17,13 @@ type AdminPageState = {
   deleteTarget: AdminUser | null;
   selectedFsId: string;
   role: AdminRole;
-  error: string;
-  message: string;
 };
 
 export default class AdminsPage extends Component<object, AdminPageState> {
   state: AdminPageState = {
     admins: [], employees: [], checkingAccess: true, isSuperAdmin: false,
     loading: false, saving: false, deletingId: null, selectedFsId: "",
-    role: "admin", error: "", message: "", deleteTarget: null,
+    role: "admin", deleteTarget: null,
   };
 
   componentDidMount() {
@@ -39,14 +37,15 @@ export default class AdminsPage extends Component<object, AdminPageState> {
   }
 
   private refresh = async () => {
-    this.setState({ loading: true, error: "" });
+    this.setState({ loading: true });
     try {
       const [admins, employees] = await Promise.all([
         adminApiService.list(), adminApiService.listEmployees(),
       ]);
       this.setState({ admins, employees, loading: false });
     } catch (error) {
-      this.setState({ error: error instanceof Error ? error.message : "โหลดข้อมูลไม่สำเร็จ", loading: false });
+      this.setState({ loading: false });
+      Toast.error(error, "โหลดรายชื่อ admin ไม่สำเร็จ");
     }
   };
 
@@ -54,31 +53,35 @@ export default class AdminsPage extends Component<object, AdminPageState> {
     event.preventDefault();
     const { selectedFsId, role, saving } = this.state;
     if (saving || !selectedFsId) return;
-    this.setState({ saving: true, error: "", message: "" });
+    this.setState({ saving: true });
     try {
       await adminApiService.save(selectedFsId, role);
-      this.setState({ selectedFsId: "", role: "admin", saving: false, message: "บันทึก admin เรียบร้อยแล้ว" });
+      this.setState({ selectedFsId: "", role: "admin", saving: false });
+      Toast.success("บันทึก admin เรียบร้อยแล้ว");
       await this.refresh();
     } catch (error) {
-      this.setState({ saving: false, error: error instanceof Error ? error.message : "บันทึกไม่สำเร็จ" });
+      this.setState({ saving: false });
+      Toast.error(error, "บันทึก admin ไม่สำเร็จ");
     }
   };
 
   private remove = async () => {
     const admin = this.state.deleteTarget;
     if (!admin || this.state.deletingId !== null) return;
-    this.setState({ deletingId: admin.idUser, error: "", message: "" });
+    this.setState({ deletingId: admin.idUser });
     try {
       await adminApiService.remove(admin.idUser);
-      this.setState({ deletingId: null, deleteTarget: null, message: "ลบ admin เรียบร้อยแล้ว" });
+      this.setState({ deletingId: null, deleteTarget: null });
+      Toast.success("ลบ admin เรียบร้อยแล้ว");
       await this.refresh();
     } catch (error) {
-      this.setState({ deletingId: null, error: error instanceof Error ? error.message : "ลบไม่สำเร็จ" });
+      this.setState({ deletingId: null });
+      Toast.error(error, "ลบ admin ไม่สำเร็จ");
     }
   };
 
   render() {
-    const { admins, employees, checkingAccess, isSuperAdmin, loading, saving, deletingId, deleteTarget, selectedFsId, role, error, message } = this.state;
+    const { admins, employees, checkingAccess, isSuperAdmin, loading, saving, deletingId, deleteTarget, selectedFsId, role } = this.state;
     if (checkingAccess) return <main className="mx-auto max-w-6xl p-6">กำลังตรวจสอบสิทธิ์...</main>;
     if (!isSuperAdmin) return <main className="mx-auto max-w-6xl p-6">เฉพาะ Super Admin เท่านั้น</main>;
 
@@ -88,8 +91,6 @@ export default class AdminsPage extends Component<object, AdminPageState> {
           <h1 className="text-2xl font-bold">จัดการสิทธิ์ Admin</h1>
           <Button type="button" onPress={() => void this.refresh()} isDisabled={loading} variant="outline">รีเฟรช</Button>
         </header>
-        {error && <Alert status="danger">{error}</Alert>}
-        {message && <Alert status="success">{message}</Alert>}
 
         <Card>
           <form onSubmit={this.submit} className="grid gap-4 sm:grid-cols-[1fr_12rem_auto] sm:items-end">

@@ -42,5 +42,6 @@ export type BoxRect = { x: number; y: number; width: number; height: number };
 export type BlFormTemplate = { carrier: string; detect: RegExp; page: number; boxes: Record<string, BoxRect> };
 
 /** A value read from one document, plus where it was read. */
-export type FieldValue = { run: TextRun; page: number; located: Located[] };
+/** `heading`: where the field's own title is (SHIPPER, Port of Loading), when the value was read under one. */
+export type FieldValue = { run: TextRun; page: number; located: Located[]; heading?: Located[] };
 export type BlFieldValue = FieldValue & { emptyBox?: Located };

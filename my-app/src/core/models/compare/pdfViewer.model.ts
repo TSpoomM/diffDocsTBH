@@ -1,6 +1,6 @@
 import type { PageRect } from "./ocrPage.model";
 import type { BlTextNote } from "./blTextNote.model";
-import type { SiBlCheck, SiBlStatus, SiSection } from "./siBl.model";
+import type { SiBlStatus } from "./siBl.model";
 
 export type PdfSide = "SI" | "BL";
 
@@ -11,6 +11,15 @@ export type PdfHighlight = {
   page: number;
   status: SiBlStatus;
   rect: PageRect;
+  /**
+   * "heading": the field's title; "field": the whole value compared; absent: what to look at
+   * (the differing words, or the value itself when nothing narrower was found).
+   */
+  kind?: "field" | "heading";
+  /** The check's own colour, the same on both documents, so a heading and its value can be paired across them. */
+  color: string;
+  /** Found but not chosen (an SI heading left unticked): drawn faint and dashed. */
+  muted?: boolean;
 };
 export type PdfHighlightGroup = { id: string; page: number; rect: PageRect;
   label: string; checkIds: string[]; highlightIds: string[]; status: SiBlStatus };
@@ -18,8 +27,9 @@ export type PdfHighlightGroup = { id: string; page: number; rect: PageRect;
 export type PdfFrameProps = {
   file: File;
   title: PdfSide;
+  /** What the document is, when that isn't its side (a confirmed BL on the SI side reads "BL ต้นฉบับ"). */
+  badge?: string;
   highlights: PdfHighlight[];
-  sections?: SiSection[];
   editable?: boolean;
   activeCheckId: string | null;
   activeSource: PdfSide | null;
@@ -37,7 +47,6 @@ export type PdfFrameState = {
   editingId: string | null;
   pageScale: number;
   exporting: boolean;
-  exportError: string;
 };
 
 export type PdfNoteDrag = {
@@ -49,8 +58,3 @@ export type PdfNoteDrag = {
   y: number;
   moved: boolean;
 };
-
-export type SiBlPdfViewerProps = { siFile: File; blFile: File; checks: SiBlCheck[]; siSections?: SiSection[];
-  requestedSiHeadings?: string[]; unmatchedSiHeadings?: string[] };
-export type SiBlPdfViewerState = { activeCheckId: string | null; activeSource: PdfSide | null;
-  isSectionReviewOpen: boolean };

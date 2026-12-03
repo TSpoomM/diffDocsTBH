@@ -2,6 +2,8 @@ import type { SiAnalysis, SiHeadingFinding } from "@/core/models/compare/custome
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import { COMPANY_SHIPPER, SI_BL_CHECK_OPTIONS, SI_BL_FIELDS } from "./siBlFields";
 import { SiFieldExtractorService } from "./siFieldExtractor.service";
+import { DocLayoutService } from "./docLayout.service";
+import type { Located } from "@/core/models/compare/siBlField.model";
 
 /**
  * Reads a sample SI for a new customer: which headings it has, what is under each, and so
@@ -39,22 +41,26 @@ export class SiHeadingAnalyzerService {
       if (checkId) found.add(checkId);
       findings.push({ title: heading.title, value, page: heading.label.page, source: "heading", checkId,
         checkLabel: checkId ? SiHeadingAnalyzerService.label(checkId) : null,
-        reason: checkId ? "เทียบกับช่องเดียวกันใน BL" : heading.fieldId ? "หัวข้อนี้ว่างใน SI ตัวอย่าง" : "ข้อมูลภายใน SI ไม่มีใน BL" });
+        reason: checkId ? "เทียบกับช่องเดียวกันใน BL" : heading.fieldId ? "หัวข้อนี้ว่างใน SI ตัวอย่าง" : "ข้อมูลภายใน SI ไม่มีใน BL",
+        headingRects: heading.value?.heading ?? DocLayoutService.locateAll(heading.label.run), valueRects: heading.value?.located ?? [] });
     }
     for (const section of this.reader.goods(pages, doc)) {
       found.add(section.id);
       findings.push({ title: section.label.toUpperCase(), value: section.run.text, page: section.page, source: "table",
-        checkId: section.id, checkLabel: SiHeadingAnalyzerService.label(section.id), reason: "เทียบรายคำกับตารางสินค้าใน BL" });
+        checkId: section.id, checkLabel: SiHeadingAnalyzerService.label(section.id), reason: "เทียบรายคำกับตารางสินค้าใน BL",
+        valueRects: DocLayoutService.locateAll(section.run) });
     }
 
-    const derived = (checkId: string, value: string, reason: string) => {
+    const derived = (checkId: string, value: string, reason: string, valueRects: Located[] = []) => {
       found.add(checkId);
       findings.push({ title: SiHeadingAnalyzerService.label(checkId) ?? checkId, value, page: 1, source: "derived",
-        checkId, checkLabel: SiHeadingAnalyzerService.label(checkId), reason });
+        checkId, checkLabel: SiHeadingAnalyzerService.label(checkId), reason, valueRects });
     };
-    derived("shipper", COMPANY_SHIPPER, "SI ไม่มีช่อง Shipper จึงเทียบกับชื่อบริษัท TBH");
-    const packages = this.reader.field(doc, SI_BL_FIELDS.find(field => field.id === "packages")!);
-    if (packages) derived("packages", packages.run.text, "อ่านจากบรรทัดแรกของ DESCRIPTION");
+    const field = (id: string) => this.reader.field(doc, SI_BL_FIELDS.find(candidate => candidate.id === id)!);
+    // The shipper is the letterhead image: its area is where the default company address stands.
+    derived("shipper", COMPANY_SHIPPER, "SI ไม่มีช่อง Shipper จึงเทียบกับชื่อบริษัท TBH", field("shipper")?.located);
+    const packages = field("packages");
+    if (packages) derived("packages", packages.run.text, "อ่านจากบรรทัดแรกของ DESCRIPTION", packages.located);
     if (found.has("loading")) derived("receipt", "เหมือน Port of loading", "SI ไม่มีช่อง Place of receipt จึงใช้ท่าต้นทาง");
     if (found.has("discharge")) derived("delivery", "เหมือน Destination", "SI ไม่มีช่อง Place of delivery จึงใช้ท่าปลายทาง");
     if (found.has("vessel") && found.has("loading")) {

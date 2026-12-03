@@ -1,4 +1,5 @@
 import { adminAuthService } from "@/lib/server/adminAuth";
+import { errorResponse } from "@/lib/server/apiError";
 import { employeeService } from "@/core/services/server/employee.service";
 
 export const runtime = "nodejs";
@@ -13,8 +14,7 @@ class EmployeesRoute {
 
       return Response.json({ data: await employeeService.listOptions() });
     } catch (error) {
-      console.error("GET /api/employees", error);
-      return Response.json({ message: "โหลดรายชื่อพนักงานไม่สำเร็จ" }, { status: 500 });
+      return errorResponse("GET /api/employees", error, "โหลดรายชื่อพนักงานไม่สำเร็จ", 500);
     }
   }
 }

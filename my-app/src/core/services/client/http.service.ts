@@ -17,9 +17,23 @@ export class ApiError extends Error {
  */
 export class HttpService {
   async json<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(basePathService.withBasePath(path), init);
-    const body = (await response.json()) as T & { message?: string };
-    if (!response.ok) throw new ApiError(body?.message || "Request failed", response.status, { ...body });
+    let response: Response;
+    try {
+      response = await fetch(basePathService.withBasePath(path), init);
+    } catch (cause) {
+      // Status 0: the request never got an answer (offline, VPN down, server stopped).
+      if ((cause as { name?: string } | null)?.name === "AbortError") throw cause;
+      throw new ApiError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้", 0);
+    }
+    let body: T & { message?: string };
+    try {
+      body = (await response.json()) as T & { message?: string };
+    } catch {
+      // A proxy error page or a server still starting answers with HTML, not the API's JSON.
+      throw new ApiError(response.ok ? "เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ" : `เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${response.status})`, response.status,
+        { detail: "เซิร์ฟเวอร์อาจกำลังรีสตาร์ทหรือมีปัญหา · รอสักครู่แล้วลองใหม่ ถ้ายังไม่ได้ให้แจ้งผู้ดูแลระบบ" });
+    }
+    if (!response.ok) throw new ApiError(body?.message || `คำขอไม่สำเร็จ (HTTP ${response.status})`, response.status, { ...body });
     return body;
   }
 

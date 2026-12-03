@@ -5,4 +5,4 @@ export type FilePickerProps = {
   onChange: (file: File | null) => void;
 };
 
-export type FilePickerState = { dragging: boolean; error: string };
+export type FilePickerState = { dragging: boolean };

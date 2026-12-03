@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { errorResponse } from "@/lib/server/apiError";
 import { authService, InvalidLoginInputError } from "@/core/services/server/auth.service";
 import { authSessionService } from "@/lib/server/authSession";
 import { loginRateLimiter } from "@/lib/server/loginRateLimit";
@@ -37,8 +38,7 @@ class LoginRoute {
       if (error instanceof InvalidLoginInputError) {
         return NextResponse.json({ message: error.message }, { status: 400 });
       }
-      console.error("POST /api/auth/login", error);
-      return NextResponse.json({ message: "เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง" }, { status: 500 });
+      return errorResponse("POST /api/auth/login", error, "เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง", 500);
     }
   }
 }

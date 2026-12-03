@@ -27,6 +27,18 @@ function inkOnly(data) {
   return true;
 }
 
+/** Same rule as OcrNoise.keep: drop runs of unsure words set apart on a line (stamps, signatures, watermarks). */
+function keepTyped(words, pageWidth) {
+  const runs = [];
+  for (const word of words) {
+    const run = runs.at(-1);
+    if (run && (word.bbox.x0 - run.at(-1).bbox.x1) / pageWidth <= 0.03) run.push(word); else runs.push([word]);
+  }
+  const data = (word) => ((word.text.match(/\d/g) ?? []).length >= 4 && word.confidence >= 30) ||
+    (word.text.match(/[A-Z0-9]/gi) ?? []).length >= 10;
+  return runs.filter(run => run.some(data) || run.reduce((sum, word) => sum + word.confidence, 0) / run.length >= 40).flat();
+}
+
 if (mode === "--ocr") {
   const { createCanvas } = await import("@napi-rs/canvas");
   const { createWorker } = await import("tesseract.js");
@@ -42,8 +54,9 @@ if (mode === "--ocr") {
     const { data } = await worker.recognize(await canvas.encode("png"), {}, { blocks: true });
     const rect = (b) => ({ x: round(b.x0 / canvas.width), y: round(b.y0 / canvas.height),
       width: round((b.x1 - b.x0) / canvas.width), height: round((b.y1 - b.y0) / canvas.height) });
-    const words = (data.blocks ?? []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)))
-      .filter(w => w.text.trim()).map(w => ({ text: w.text.trim(), ...rect(w.bbox) }));
+    const words = (data.blocks ?? []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l =>
+      keepTyped(l.words.filter(w => w.text.trim()), canvas.width))))
+      .map(w => ({ text: w.text.trim(), ...rect(w.bbox) }));
     pages.push({ page: n, text: data.text.replace(/\s+/g, " ").trim(), confidence: data.confidence, textItems: words });
   }
   await worker.terminate();

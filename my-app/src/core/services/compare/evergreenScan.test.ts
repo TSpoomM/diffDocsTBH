@@ -51,7 +51,7 @@ describe("scanned Evergreen OBL", () => {
       shipper: "review", consignee: "review", notify: "review", // HATYAT, Al18, HAQOHUA: OCR misreads
       receipt: "matched", vessel: "matched", loading: "matched", discharge: "matched", delivery: "matched",
       gross: "matched", packages: "matched", onboardNotation: "matched", marks: "matched",
-      description: "review", // "@" in the e-mails read as a letter
+      description: "matched", // the "*" e-mail lines belong to the party boxes, where "@" read as a letter is an OCR slip
       "phrase-0": "matched",
     });
     expect(result.notify.note).toContain("OCR");

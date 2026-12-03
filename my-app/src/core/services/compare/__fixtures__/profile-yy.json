@@ -1,0 +1,64 @@
+{
+  "name": "YY - HAOHUA (VIETNAM)",
+  "keywords": [
+    "HAOHUA (VIETNAM)"
+  ],
+  "checks": [
+    "shipper",
+    "consignee",
+    "notify",
+    "receipt",
+    "loading",
+    "vessel",
+    "discharge",
+    "delivery",
+    "freight",
+    "packages",
+    "gross",
+    "net",
+    "onboardNotation",
+    "blankFields",
+    "vesselConsistency",
+    "containerNumbers",
+    "containerTotals",
+    "marks",
+    "description"
+  ],
+  "requiredPhrases": [
+    "STR 20 H2 (IN TRIANGLE)",
+    "STANDARD THAI RUBBER",
+    "PRODUCT OF THAILAND",
+    "{เลข} DAYS FREE DEMURRAGE AND {เลข} DAYS FREE DETENTION AT DESTINATION"
+  ],
+  "forbiddenPhrases": [
+    {
+      "field": "shipper",
+      "phrase": "TEL"
+    },
+    {
+      "field": "shipper",
+      "phrase": "FAX"
+    },
+    {
+      "field": null,
+      "phrase": "RAIL (SHPR VGM)"
+    }
+  ],
+  "methods": {
+    "shipper": "exact",
+    "consignee": "exact",
+    "notify": "exact",
+    "gross": "numberExact",
+    "freight": "present"
+  },
+  "headingRules": [],
+  "checklist": [
+    {
+      "title": "agent ปลายทาง",
+      "keywords": [
+        "AGENCY",
+        "AGENT"
+      ]
+    }
+  ]
+}

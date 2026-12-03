@@ -1,7 +1,7 @@
 import { UserFacingError } from "@/core/errors/userFacingError";
 import { CustomerProfileNotFoundError, customerProfileService } from "@/core/services/server/customerProfile.service";
 import { adminAuthService } from "@/lib/server/adminAuth";
-import { clientMessage, logUnexpected } from "@/lib/server/apiError";
+import { errorResponse } from "@/lib/server/apiError";
 
 export const runtime = "nodejs";
 
@@ -9,9 +9,8 @@ export const runtime = "nodejs";
 class CustomerProfilesRoute {
   /** Invalid input and missing profiles are the caller's to fix; anything else is a server fault. */
   private failure(label: string, error: unknown, fallback: string) {
-    logUnexpected(label, error);
     const status = error instanceof CustomerProfileNotFoundError ? 404 : error instanceof UserFacingError ? 400 : 500;
-    return Response.json({ message: clientMessage(error, fallback) }, { status });
+    return errorResponse(label, error, fallback, status);
   }
 
   async get(request: Request) {

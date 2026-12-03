@@ -14,8 +14,8 @@ export type ComparePageState = {
   expectedHeadingsText: string;
   isBusy: boolean;
   status: string;
-  error: string;
   siBlResult: SiBlResult | null;
-  isResultsOpen: boolean;
+  /** The rarely needed "headings to look for" field is shown. */
+  showAdvanced: boolean;
   comparedNames: ComparedNames;
 };

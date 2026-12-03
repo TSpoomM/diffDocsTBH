@@ -11,6 +11,8 @@ export type ModalProps = {
   isDismissable?: boolean;
   isOpen: boolean;
   placement?: ModalContainerProps["placement"];
+  /** "inside": the body scrolls and the header and footer stay in view (long lists). */
+  scroll?: ModalContainerProps["scroll"];
   size?: ModalContainerProps["size"];
   title?: ReactNode;
   onOpenChange: (isOpen: boolean) => void;
@@ -25,6 +27,7 @@ export class Modal extends Component<ModalProps> {
       isOpen,
       onOpenChange,
       placement,
+      scroll,
       size,
       title,
     } = this.props;
@@ -32,7 +35,7 @@ export class Modal extends Component<ModalProps> {
     return (
       <HeroModal isOpen={isOpen} onOpenChange={onOpenChange}>
         <HeroModal.Backdrop isDismissable={isDismissable}>
-          <HeroModal.Container placement={placement} size={size}>
+          <HeroModal.Container placement={placement} scroll={scroll} size={size}>
             <HeroModal.Dialog>
               <HeroModal.CloseTrigger />
               {title ? (

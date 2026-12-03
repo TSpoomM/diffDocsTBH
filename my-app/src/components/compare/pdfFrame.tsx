@@ -2,18 +2,34 @@
 
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import type { BlTextNote } from "@/core/models/compare/blTextNote.model";
-import type { PdfFrameProps, PdfFrameState, PdfNoteDrag } from "@/core/models/compare/pdfViewer.model";
+import type { PdfFrameProps, PdfFrameState, PdfHighlight, PdfNoteDrag } from "@/core/models/compare/pdfViewer.model";
+import type { SiBlStatus } from "@/core/models/compare/siBl.model";
 import { BlTextOverlayService } from "@/core/services/compare/blTextOverlay.service";
-import { SiBlHighlightService } from "@/core/services/compare/siBlHighlight.service";
 import { Component, createRef } from "react";
 import { ChevronLeft, ChevronRight, Download, Maximize2, Minus, Plus, Type } from "lucide-react";
+import { Button, Select, Toast } from "@/components/ui";
 
 export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
   private static readonly ZOOM_LEVELS = [50, 75, 100, 125, 150, 200, 250, 300];
+  /**
+   * Colour says which check a mark belongs to; the result is a badge on the value: ✕ wrong,
+   * ! missing from the BL, ? for a person to look at. Matched values carry no badge. The
+   * differing words of the selected check get the badge's colour as a marker.
+   */
+  private static readonly BADGES: Record<Exclude<SiBlStatus, "matched">, { sign: string; badge: string; mark: string; text: string }> = {
+    conflict: { sign: "✕", badge: "bg-red-600", mark: "bg-red-400/50", text: "ไม่ตรงกัน" },
+    missing: { sign: "!", badge: "bg-amber-500", mark: "bg-amber-300/60", text: "ไม่พบใน BL" },
+    review: { sign: "?", badge: "bg-sky-600", mark: "bg-sky-300/50", text: "ให้คนตรวจ" },
+  };
+
+  /** `#2563eb` at `alpha`, for fills drawn over the page. */
+  private static tint(color: string, alpha: number): string {
+    const value = Number.parseInt(color.slice(1), 16);
+    return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+  }
   private readonly canvasRef = createRef<HTMLCanvasElement>();
   private readonly pageAreaRef = createRef<HTMLDivElement>();
   private readonly editorRef = createRef<HTMLTextAreaElement>();
-  private readonly highlightService = new SiBlHighlightService();
   private drag: PdfNoteDrag | null = null;
   private loadingTask: ReturnType<typeof import("pdfjs-dist").getDocument> | null = null;
   private document: PDFDocumentProxy | null = null;
@@ -25,7 +41,7 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
 
   state: PdfFrameState = {
     page: 1, totalPages: 0, zoomPercent: 100, loading: true, error: "", notes: [], adding: false,
-    editingId: null, pageScale: 1, exporting: false, exportError: "",
+    editingId: null, pageScale: 1, exporting: false,
   };
 
   componentDidMount() {
@@ -63,7 +79,7 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
     this.document = null;
     void previousTask?.destroy();
     this.setState({ page: 1, totalPages: 0, zoomPercent: 100, loading: true, error: "",
-      notes: [], adding: false, editingId: null, pageScale: 1, exportError: "" });
+      notes: [], adding: false, editingId: null, pageScale: 1 });
 
     try {
       const pdfjs = await import("pdfjs-dist");
@@ -77,7 +93,8 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
       this.setState({ totalPages: document.numPages }, () => { void this.renderPage(); });
     } catch (cause) {
       if (this.mounted && id === this.openId) {
-        this.setState({ loading: false, error: cause instanceof Error ? cause.message : String(cause) });
+        this.setState({ loading: false, error: "เปิด PDF ไม่ได้ (ดูสาเหตุในแจ้งเตือน)" });
+        Toast.error(cause, `เปิดไฟล์ ${this.props.badge ?? this.props.title} ไม่สำเร็จ`);
       }
     }
   }
@@ -112,7 +129,8 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
         () => this.scrollToActiveHighlight());
     } catch (cause) {
       if (this.mounted && id === this.renderId && !(cause instanceof Error && cause.name === "RenderingCancelledException")) {
-        this.setState({ loading: false, error: cause instanceof Error ? cause.message : String(cause) });
+        this.setState({ loading: false, error: "แสดงหน้านี้ไม่ได้ (ดูสาเหตุในแจ้งเตือน)" });
+        Toast.error(cause, `แสดง ${this.props.badge ?? this.props.title} หน้า ${this.state.page} ไม่สำเร็จ`);
       }
     }
   }
@@ -150,7 +168,8 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
 
   private scrollToActiveHighlight() {
     const { activeCheckId, activeSource, title, highlights } = this.props;
-    if (!activeCheckId || !activeSource || activeSource === title) return;
+    // A pick from the check list (no source) moves both documents; a click on one PDF moves the other.
+    if (!activeCheckId || activeSource === title) return;
     const highlight = highlights.find(item => item.checkId === activeCheckId && item.page === this.state.page);
     const area = this.pageAreaRef.current;
     const canvas = this.canvasRef.current;
@@ -220,7 +239,7 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
 
   private exportBl = async () => {
     if (this.state.exporting) return;
-    this.setState({ exporting: true, exportError: "", editingId: null });
+    this.setState({ exporting: true, editingId: null });
     try {
       const bytes = await new BlTextOverlayService().export(this.props.file, this.state.notes);
       const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
@@ -230,142 +249,132 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (cause) {
-      if (this.mounted) this.setState({ exportError: cause instanceof Error ? cause.message : String(cause) });
+      if (this.mounted) Toast.error(cause, "บันทึก BL พร้อมข้อความไม่สำเร็จ");
     } finally {
       if (this.mounted) this.setState({ exporting: false });
     }
   };
 
   render() {
-    const { file, title, highlights } = this.props;
-    const { page, totalPages, zoomPercent, loading, error } = this.state;
-    const visibleHighlights = loading ? [] : highlights.filter(highlight => highlight.page === page);
-    const sectionGroups = this.highlightService.sectionGroups(visibleHighlights, this.props.sections ?? []);
-    const groupedIds = new Set(sectionGroups.flatMap(group => group.highlightIds));
-    return <section className="min-w-0" aria-label={`${title} PDF`}>
-      <h3 className="mb-1 font-semibold">{title}</h3>
-      <p className="mb-2 truncate text-xs text-muted" title={file.name}>{file.name}</p>
+    const { file, title, highlights, activeCheckId } = this.props;
+    const { page, totalPages, zoomPercent, loading, error, adding } = this.state;
+    const onPage = loading ? [] : highlights.filter(highlight => highlight.page === page);
+    // Per check: its heading, one outline around its whole value, and (selected check only) the differing words.
+    const withField = new Set(onPage.filter(highlight => highlight.kind === "field").map(highlight => highlight.checkId));
+    const layer = (highlight: PdfHighlight) => highlight.kind === "heading" ? 0 : highlight.kind === "field" || !withField.has(highlight.checkId) ? 1 : 2;
+    const shown = onPage.filter(highlight => layer(highlight) < 2 || highlight.checkId === activeCheckId)
+      .sort((a, b) => layer(a) - layer(b));
+    // Two checks on one spot (PENANG is both port of loading and place of receipt) get rings one inside the other.
+    const ringCount = new Map<string, number>();
+    const badged = new Set<string>();
+    return <section className="flex min-w-0 flex-col gap-2" aria-label={`${title} PDF`}>
       <div role="toolbar" aria-label={`${title} เครื่องมือ PDF`}
-        className="mb-2 flex flex-wrap items-center gap-1 rounded-md bg-zinc-800 px-2 py-1 text-white">
-        <span className="mr-auto px-2 text-xs">หน้า {page} / {totalPages || "…"}</span>
-        <button type="button" aria-label={`${title} ซูมออก`} title="ซูมออก"
-          disabled={zoomPercent <= PdfFrame.ZOOM_LEVELS[0] || !totalPages}
-          onClick={() => this.stepZoom(-1)}
-          className="rounded p-1.5 hover:bg-white/15 disabled:opacity-40"><Minus size={16} aria-hidden="true" /></button>
-        <select aria-label={`${title} ระดับการซูม`} value={zoomPercent}
-          disabled={!totalPages} onChange={event => this.setZoom(Number(event.target.value))}
-          className="rounded border border-white/30 bg-zinc-700 px-1 py-1 text-xs text-white">
-          {PdfFrame.ZOOM_LEVELS.map(level => <option key={level} value={level}>{level}%</option>)}
-        </select>
-        <button type="button" aria-label={`${title} ซูมเข้า`} title="ซูมเข้า"
-          disabled={zoomPercent >= PdfFrame.ZOOM_LEVELS[PdfFrame.ZOOM_LEVELS.length - 1] || !totalPages}
-          onClick={() => this.stepZoom(1)}
-          className="rounded p-1.5 hover:bg-white/15 disabled:opacity-40"><Plus size={16} aria-hidden="true" /></button>
-        <button type="button" aria-label={`${title} พอดีความกว้าง`} title="พอดีความกว้าง"
-          disabled={!totalPages} onClick={() => this.setZoom(100)}
-          className="flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-white/15 disabled:opacity-40">
-          <Maximize2 size={14} aria-hidden="true" /> พอดีกว้าง
-        </button>
+        className="flex flex-wrap items-center gap-1 rounded-xl border border-separator bg-surface px-2 py-1.5">
+        <span className="rounded-md bg-accent-soft px-2 py-0.5 text-xs font-bold text-accent">{this.props.badge ?? title}</span>
+        <span className="min-w-0 max-w-[14rem] flex-1 truncate px-1 text-xs text-muted" title={file.name}>{file.name}</span>
+        <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} หน้าก่อนหน้า`}
+          isDisabled={page <= 1 || !totalPages} onPress={() => this.turnPage(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
+        <span className="text-xs tabular-nums text-muted" aria-live="polite">หน้า {page}/{totalPages || "…"}</span>
+        <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} หน้าถัดไป`}
+          isDisabled={!totalPages || page >= totalPages} onPress={() => this.turnPage(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
+        <span className="mx-1 h-5 border-l border-separator" aria-hidden="true" />
+        <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} ซูมออก`}
+          isDisabled={zoomPercent <= PdfFrame.ZOOM_LEVELS[0] || !totalPages}
+          onPress={() => this.stepZoom(-1)}><Minus size={16} aria-hidden="true" /></Button>
+        <Select aria-label={`${title} ระดับการซูม`} className="w-24" isDisabled={!totalPages}
+          selectedKey={String(zoomPercent)} placeholder="ซูม"
+          options={PdfFrame.ZOOM_LEVELS.map(level => ({ id: String(level), label: `${level}%` }))}
+          onSelectionChange={key => { if (key) this.setZoom(Number(key)); }} />
+        <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} ซูมเข้า`}
+          isDisabled={zoomPercent >= PdfFrame.ZOOM_LEVELS[PdfFrame.ZOOM_LEVELS.length - 1] || !totalPages}
+          onPress={() => this.stepZoom(1)}><Plus size={16} aria-hidden="true" /></Button>
+        <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} พอดีความกว้าง`}
+          isDisabled={!totalPages} onPress={() => this.setZoom(100)}><Maximize2 size={14} aria-hidden="true" /></Button>
         {this.props.editable && <>
-          <span className="mx-1 h-5 border-l border-white/30" aria-hidden="true" />
-          <button type="button" aria-label="เพิ่มข้อความบน BL" title="เพิ่มข้อความบน BL"
-            aria-pressed={this.state.adding} disabled={!totalPages}
-            onClick={() => this.setState(state => ({ adding: !state.adding, editingId: null }))}
-            className={`flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-white/15 disabled:opacity-40 ${this.state.adding ? "bg-blue-600" : ""}`}>
-            <Type size={15} aria-hidden="true" /> Add Text
-          </button>
-          <button type="button" aria-label="ดาวน์โหลด BL พร้อมข้อความ" title="ดาวน์โหลด BL พร้อมข้อความ"
-            disabled={!this.state.notes.some(note => note.text.trim()) || this.state.exporting}
-            onClick={() => { void this.exportBl(); }}
-            className="flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-white/15 disabled:opacity-40">
+          <span className="mx-1 h-5 border-l border-separator" aria-hidden="true" />
+          <Button variant={adding ? "primary" : "ghost"} size="sm" aria-label="เพิ่มข้อความบน BL"
+            aria-pressed={adding} isDisabled={!totalPages} className="text-xs"
+            onPress={() => this.setState(state => ({ adding: !state.adding, editingId: null }))}>
+            <Type size={15} aria-hidden="true" /> เพิ่มข้อความ
+          </Button>
+          <Button variant="ghost" size="sm" aria-label="ดาวน์โหลด BL พร้อมข้อความ" className="text-xs"
+            isDisabled={!this.state.notes.some(note => note.text.trim()) || this.state.exporting}
+            onPress={() => { void this.exportBl(); }}>
             <Download size={15} aria-hidden="true" /> {this.state.exporting ? "กำลังบันทึก…" : "ดาวน์โหลด"}
-          </button>
+          </Button>
         </>}
       </div>
-      <div className="grid grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-1 sm:grid-cols-[2.75rem_minmax(0,1fr)_2.75rem]">
-        <button type="button" aria-label={`${title} หน้าก่อนหน้า`} title="หน้าก่อนหน้า"
-          disabled={page <= 1 || !totalPages}
-          onClick={() => this.turnPage(-1)}
-          className="flex h-10 w-full items-center justify-center rounded-full bg-surface text-foreground shadow disabled:cursor-not-allowed disabled:opacity-30">
-          <ChevronLeft aria-hidden="true" />
-        </button>
-        <div ref={this.pageAreaRef} className="relative h-[700px] max-h-[70vh] min-w-0 overflow-auto rounded-lg bg-gray-200 p-2">
-          <div onClick={this.addNote}
-            className={`relative mx-auto w-max ${this.state.adding ? "cursor-crosshair" : ""}`}>
-            <canvas ref={this.canvasRef} aria-label={`${title} หน้า ${page}`} className="block bg-white shadow" />
-            {sectionGroups.map(group => {
-              const active = Boolean(this.props.activeCheckId && group.checkIds.includes(this.props.activeCheckId));
-              const tone = group.status === "matched" ? "border-green-700" :
-                group.status === "conflict" ? "border-red-700" :
-                group.status === "missing" ? "border-amber-700" : "border-blue-700";
-              return <div key={group.id} aria-hidden="true" title={group.label}
-                className={`pointer-events-none absolute z-10 rounded-md border-2 ${tone} ${active ? "ring-4 ring-zinc-900/70" : ""}`}
-                style={{ left: `calc(${group.rect.x * 100}% - 3px)`,
-                  top: `calc(${group.rect.y * 100}% - 3px)`,
-                  width: `calc(${group.rect.width * 100}% + 6px)`,
-                  height: `calc(${group.rect.height * 100}% + 6px)` }} />;
-            })}
-            {visibleHighlights.map(highlight => {
-              const wholePage = highlight.rect.width > 0.9 && highlight.rect.height > 0.9;
-              const grouped = groupedIds.has(highlight.id);
-              const active = this.props.activeCheckId === highlight.checkId;
-              const subdued = Boolean(this.props.activeCheckId && !active);
-              const stack = active ? "z-30" : grouped ? "z-20" : "z-10";
-              const tone = highlight.status === "matched" ? `${grouped ? "" : "border-green-700"} bg-green-600/35` :
-                highlight.status === "conflict" ? `${grouped ? "" : "border-red-700"} bg-red-600/30` :
-                highlight.status === "missing" ? `${grouped ? "" : "border-amber-700"} bg-amber-500/40` :
-                  wholePage ? "border-blue-700" : `${grouped ? "" : "border-blue-700"} bg-blue-500/30`;
-              return <button key={highlight.id} type="button"
-                aria-label={`${title} หน้า ${page}: ${highlight.label}`}
-                title={`${highlight.label} · ${title} หน้า ${page}`}
-                aria-pressed={active}
-                onClick={event => { event.stopPropagation(); this.props.onHighlightSelect(highlight.checkId, title); }}
-                className={`absolute rounded-sm ${grouped ? "" : "border-2"} ${stack} transition-[box-shadow,background-color,opacity] duration-150 hover:z-20 hover:ring-2 hover:ring-zinc-900/50 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-zinc-900 ${tone} ${active ? "ring-2 ring-zinc-900/70 shadow-[0_0_0_3px_rgba(255,255,255,0.95)]" : ""} ${subdued ? "opacity-35" : ""} ${wholePage || this.state.adding ? "pointer-events-none" : "cursor-pointer"}`}
-                style={{ left: `calc(${highlight.rect.x * 100}% - ${wholePage || grouped ? 0 : 2}px)`,
-                  top: `calc(${highlight.rect.y * 100}% - ${wholePage || grouped ? 0 : 2}px)`,
-                  width: `calc(${highlight.rect.width * 100}% + ${wholePage || grouped ? 0 : 4}px)`,
-                  height: `calc(${highlight.rect.height * 100}% + ${wholePage || grouped ? 0 : 4}px)` }}>
-                {active && <span aria-hidden="true" className="pointer-events-none absolute left-0 top-full mt-1 w-max max-w-48 rounded bg-zinc-900 px-2 py-1 text-left text-xs font-semibold text-white shadow-lg">{highlight.label}</span>}
-              </button>;
-            })}
-            {this.props.editable && !loading && this.state.notes.filter(note => note.page === page).map(note => {
-              const scale = this.state.pageScale;
-              const sharedStyle = {
-                left: `${note.x * 100}%`, top: `${note.y * 100}%`,
-                width: `${210 * scale}px`, fontSize: `${12 * scale}px`,
-                lineHeight: `${16 * scale}px`,
-              };
-              return this.state.editingId === note.id ?
-                <textarea key={note.id} ref={this.editorRef} aria-label="แก้ไขข้อความที่เพิ่มบน BL"
-                  value={note.text} onChange={event => this.changeNote(note.id, event.target.value)}
-                  onBlur={this.finishEditing} onKeyDown={event => {
-                    if (event.key === "Escape") this.finishEditing();
-                    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) this.finishEditing();
-                  }}
-                  onClick={event => event.stopPropagation()}
-                  placeholder="พิมพ์ข้อความ…"
-                  className="absolute z-30 min-h-12 resize-y rounded border-2 border-blue-600 bg-white p-1 text-red-700 shadow"
-                  style={sharedStyle} /> :
-                <button key={note.id} type="button" aria-label={`ข้อความบน BL: ${note.text}. คลิกเพื่อแก้ไข ลากเพื่อย้าย`}
-                  onPointerDown={event => this.startDrag(event, note)}
-                  onPointerMove={this.moveDrag} onPointerUp={this.endDrag} onPointerCancel={() => { this.drag = null; }}
-                  onClick={event => event.stopPropagation()}
-                  className={`absolute z-20 whitespace-pre-wrap break-all rounded-sm bg-white px-0.5 text-left text-red-700 ${this.state.adding ? "pointer-events-none" : "cursor-move"}`}
-                  style={{ ...sharedStyle, touchAction: "none" }}>{note.text}</button>;
-            })}
-          </div>
-          {loading && <p role="status" className="absolute inset-x-2 top-3 rounded bg-white/90 p-2 text-center text-sm">กำลังเปิด PDF…</p>}
-          {error && <p role="alert" className="absolute inset-x-2 top-3 rounded bg-white p-2 text-center text-sm text-red-700">{error}</p>}
-          {this.state.adding && !loading && <p className="pointer-events-none absolute inset-x-4 bottom-4 z-30 rounded bg-zinc-900/85 p-2 text-center text-xs text-white">คลิกตำแหน่งบน BL เพื่อเพิ่มข้อความ</p>}
+      <div ref={this.pageAreaRef}
+        className="relative h-[calc(100vh-15rem)] min-h-[28rem] min-w-0 overflow-auto rounded-xl border border-separator bg-surface-secondary p-3">
+        <div onClick={this.addNote} className={`relative mx-auto w-max ${adding ? "cursor-crosshair" : ""}`}>
+          <canvas ref={this.canvasRef} aria-label={`${title} หน้า ${page}`} className="block rounded-sm bg-white shadow-md" />
+          {shown.map(highlight => {
+            const wholePage = highlight.rect.width > 0.9 && highlight.rect.height > 0.9;
+            const active = activeCheckId === highlight.checkId;
+            const dimmed = Boolean(activeCheckId && !active);
+            const badge = highlight.status === "matched" ? null : PdfFrame.BADGES[highlight.status];
+            const place = (pad: number) => ({ left: `calc(${highlight.rect.x * 100}% - ${pad}px)`, top: `calc(${highlight.rect.y * 100}% - ${pad}px)`,
+              width: `calc(${highlight.rect.width * 100}% + ${pad * 2}px)`, height: `calc(${highlight.rect.height * 100}% + ${pad * 2}px)` });
+            const select = (event: React.MouseEvent) => { event.stopPropagation(); this.props.onHighlightSelect(highlight.checkId, title); };
+            const label = `${title} หน้า ${page}: ${highlight.label}${badge ? ` (${badge.text})` : ""}`;
+            if (layer(highlight) === 2) {
+              // The selected check's differing words, inside its outline: a marker, not another box.
+              return <span key={highlight.id} aria-hidden="true" style={place(0)}
+                className={`pointer-events-none absolute z-30 rounded-[2px] mix-blend-multiply ${badge?.mark ?? "bg-yellow-300/50"}`} />;
+            }
+            if (highlight.kind === "heading") {
+              return <button key={highlight.id} type="button" aria-label={label} title={highlight.label} aria-pressed={active}
+                onClick={select} style={{ ...place(1), backgroundColor: PdfFrame.tint(highlight.color, active ? 0.4 : highlight.muted ? 0.12 : 0.28) }}
+                className={`absolute z-10 rounded-[3px] mix-blend-multiply transition-opacity duration-150 ${dimmed ? "opacity-30 hover:opacity-80" : ""} ${adding ? "pointer-events-none" : "cursor-pointer"}`} />;
+            }
+            const key = `${highlight.rect.x.toFixed(3)},${highlight.rect.y.toFixed(3)},${highlight.rect.width.toFixed(3)}`;
+            const ring = ringCount.get(key) ?? 0;
+            ringCount.set(key, ring + 1);
+            const pad = wholePage ? 0 : 3 + ring * 4;
+            const showBadge = badge && !wholePage && !badged.has(highlight.checkId);
+            if (showBadge) badged.add(highlight.checkId);
+            return <button key={highlight.id} type="button" aria-label={label} title={label} aria-pressed={active}
+              onClick={select}
+              style={{ ...place(pad), borderColor: highlight.color, borderWidth: active ? 3 : 2,
+                borderStyle: highlight.muted && !active ? "dashed" : "solid",
+                backgroundColor: PdfFrame.tint(highlight.color, active ? 0.12 : highlight.muted ? 0.02 : 0.06) }}
+              className={`absolute rounded-md transition-[opacity,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 ${active ? "z-20 shadow-[0_0_0_4px_rgba(255,255,255,0.9)]" : "z-10 hover:shadow-[0_0_0_3px_rgba(0,0,0,0.12)]"} ${dimmed ? "opacity-30 hover:opacity-80" : ""} ${wholePage || adding ? "pointer-events-none" : "cursor-pointer"}`}>
+              {showBadge && <span aria-hidden="true"
+                className={`pointer-events-none absolute -right-2.5 -top-2.5 grid size-5 place-items-center rounded-full text-[11px] font-bold leading-none text-white shadow ring-2 ring-white ${badge.badge}`}>{badge.sign}</span>}
+              {active && <span aria-hidden="true" style={{ backgroundColor: highlight.color }}
+                className="pointer-events-none absolute -top-6 left-0 w-max max-w-56 truncate rounded-md px-2 py-0.5 text-xs font-semibold text-white shadow">{highlight.label}</span>}
+            </button>;
+          })}
+          {this.props.editable && !loading && this.state.notes.filter(note => note.page === page).map(note => {
+            const scale = this.state.pageScale;
+            const sharedStyle = {
+              left: `${note.x * 100}%`, top: `${note.y * 100}%`,
+              width: `${210 * scale}px`, fontSize: `${12 * scale}px`,
+              lineHeight: `${16 * scale}px`,
+            };
+            return this.state.editingId === note.id ?
+              <textarea key={note.id} ref={this.editorRef} aria-label="แก้ไขข้อความที่เพิ่มบน BL"
+                value={note.text} onChange={event => this.changeNote(note.id, event.target.value)}
+                onBlur={this.finishEditing} onKeyDown={event => {
+                  if (event.key === "Escape") this.finishEditing();
+                  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) this.finishEditing();
+                }}
+                onClick={event => event.stopPropagation()}
+                placeholder="พิมพ์ข้อความ…"
+                className="absolute z-40 min-h-12 resize-y rounded border-2 border-blue-600 bg-white p-1 text-red-700 shadow"
+                style={sharedStyle} /> :
+              <button key={note.id} type="button" aria-label={`ข้อความบน BL: ${note.text}. คลิกเพื่อแก้ไข ลากเพื่อย้าย`}
+                onPointerDown={event => this.startDrag(event, note)}
+                onPointerMove={this.moveDrag} onPointerUp={this.endDrag} onPointerCancel={() => { this.drag = null; }}
+                onClick={event => event.stopPropagation()}
+                className={`absolute z-40 whitespace-pre-wrap break-all rounded-sm bg-white px-0.5 text-left text-red-700 ${adding ? "pointer-events-none" : "cursor-move"}`}
+                style={{ ...sharedStyle, touchAction: "none" }}>{note.text}</button>;
+          })}
         </div>
-        <button type="button" aria-label={`${title} หน้าถัดไป`} title="หน้าถัดไป"
-          disabled={!totalPages || page >= totalPages}
-          onClick={() => this.turnPage(1)}
-          className="flex h-10 w-full items-center justify-center rounded-full bg-surface text-foreground shadow disabled:cursor-not-allowed disabled:opacity-30">
-          <ChevronRight aria-hidden="true" />
-        </button>
+        {loading && <p role="status" className="absolute inset-x-3 top-3 rounded-lg bg-surface/90 p-2 text-center text-sm">กำลังเปิด PDF…</p>}
+        {error && <p className="absolute inset-x-3 top-3 rounded-lg bg-surface p-2 text-center text-sm text-muted">{error}</p>}
+        {adding && !loading && <p className="pointer-events-none sticky bottom-0 z-40 mx-auto mt-2 w-max rounded-lg bg-zinc-900/85 px-3 py-1.5 text-center text-xs text-white">คลิกตำแหน่งบน BL เพื่อเพิ่มข้อความ</p>}
       </div>
-      {this.state.exportError && <p role="alert" className="mt-2 text-xs text-red-700">บันทึก PDF ไม่สำเร็จ: {this.state.exportError}</p>}
     </section>;
   }
 }

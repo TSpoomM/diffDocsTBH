@@ -5,7 +5,7 @@ import type { PageResultModel } from "@/core/models/compare/pageResult.model";
 import type { PdfMarkup } from "@/core/models/compare/pdfMarkup.model";
 import type { PageRect } from "@/core/models/compare/ocrPage.model";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button } from "@/components/ui";
+import { Button, TextArea, Toast } from "@/components/ui";
 import { drawPdfMarkup, exportMarkedPdf } from "@/core/services/compare/pdfMarkup.service";
 
 function SourcePdfPreview({ file, pageNumber, onPageCount }: {
@@ -14,6 +14,8 @@ function SourcePdfPreview({ file, pageNumber, onPageCount }: {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [readyPage, setReadyPage] = useState(0);
   const [error, setError] = useState("");
+  // Failures show as a toast with their cause (see Toast.error).
+  useEffect(() => { if (error) Toast.error(new Error(error), "ทำรายการกับ PDF ไม่สำเร็จ"); }, [error]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let disposed = false;
@@ -53,7 +55,6 @@ function SourcePdfPreview({ file, pageNumber, onPageCount }: {
   return <section className="min-w-0" aria-label="PDF ต้นฉบับ">
     <h3 className="mb-1 font-semibold">PDF ต้นฉบับ</h3>
     <p className="mb-2 truncate text-xs text-muted" title={file.name}>{file.name}</p>
-    {error ? <Alert status="danger">{error}</Alert> : null}
     <div className="overflow-auto rounded border border-separator bg-gray-200 p-2">
       {pdf && pageNumber > pdf.numPages ? <p className="flex min-h-64 items-center justify-center text-sm text-gray-700">ไม่มีหน้า {pageNumber} ในไฟล์นี้</p> : <>
         <canvas ref={canvasRef} aria-label={`PDF ต้นฉบับ หน้า ${pageNumber}`} className="block h-auto w-full bg-white" />
@@ -82,6 +83,8 @@ export function PdfMarkupEditor({ mainFile, file, results }: { mainFile: File; f
   const drag = useRef<{ id: string; pointerId: number; clientX: number; clientY: number;
     x: number; y: number; width: number; height: number } | null>(null);
   const [error, setError] = useState("");
+  // Failures show as a toast with their cause (see Toast.error).
+  useEffect(() => { if (error) Toast.error(new Error(error), "ทำรายการกับ PDF ไม่สำเร็จ"); }, [error]);
   const [exporting, setExporting] = useState(false);
   const [status, setStatus] = useState("");
   const pageCanvas = useRef<HTMLCanvasElement>(null);
@@ -180,8 +183,7 @@ export function PdfMarkupEditor({ mainFile, file, results }: { mainFile: File; f
           {exporting ? "กำลังบันทึก…" : "ดาวน์โหลด PDF พร้อมข้อความ"}
         </Button>
       </div>
-      {error ? <Alert status="danger">{error}</Alert> : null}
-      {status ? <p role="status" className="text-sm text-muted">{status}</p> : null}
+        {status ? <p role="status" className="text-sm text-muted">{status}</p> : null}
       <div className="flex items-center gap-3">
         <Button isDisabled={!pdf || pageNumber <= 1 || exporting} onPress={() => { setPageNumber(pageNumber - 1); setPlacing(false); }}>ก่อนหน้า</Button>
         <span>หน้า {pageNumber} / {totalPages || "…"}</span>
@@ -268,22 +270,21 @@ export function PdfMarkupEditor({ mainFile, file, results }: { mainFile: File; f
         <div className="flex min-w-0 flex-col gap-3">
           <p className="text-sm font-semibold">จุดที่ต่างในหน้านี้ ({currentMarkups.length})</p>
           <div className="flex max-h-64 flex-col gap-2 overflow-auto">
-            {currentMarkups.map((markup, index) => <button type="button" key={markup.id}
-              className={`rounded border p-2 text-left text-sm ${selectedId === markup.id ? "border-blue-500 bg-blue-500/10" : "border-separator"}`}
-              onClick={() => { setSelectedId(markup.id); setPlacing(false); }}>
+            {currentMarkups.map((markup, index) => <Button key={markup.id} variant="ghost" fullWidth
+              aria-current={selectedId === markup.id || undefined}
+              className={`h-auto flex-col items-start justify-start gap-0.5 whitespace-normal rounded border p-2 text-left text-sm font-normal ${selectedId === markup.id ? "border-blue-500 bg-blue-500/10" : "border-separator"}`}
+              onPress={() => { setSelectedId(markup.id); setPlacing(false); }}>
               <span className="font-semibold">{index + 1}. {markup.difference.kind === "missing" ? "ข้อความขาด" : "ข้อความต่าง"}</span>
               <span className="block break-words">ไฟล์เทียบ: {markup.difference.other || "ไม่มีข้อความนี้"}</span>
               <span className="block break-words text-muted">ต้นฉบับ: {markup.difference.main || "ไม่มีข้อความนี้"}</span>
               {markup.note?.text ? <span className="block break-words text-red-600">ข้อความกำกับ: {markup.note.text}</span> : null}
-            </button>)}
+            </Button>)}
           </div>
         </div>
         <div className="flex flex-col gap-3">
           {selected ? <>
-            <label className="text-sm font-semibold" htmlFor="pdf-note">ข้อความที่ต้องการให้แก้เป็น</label>
-            <textarea id="pdf-note" rows={4} maxLength={2000} value={selected.note?.text ?? ""}
-              disabled={exporting} onChange={(event) => updateNote(event.target.value)}
-              placeholder="เช่น ควรเป็น 1,500 บาท" className="w-full rounded border border-separator bg-surface p-2 text-sm" />
+            <TextArea label="ข้อความที่ต้องการให้แก้เป็น" rows={4} maxLength={2000} value={selected.note?.text ?? ""}
+              isDisabled={exporting} onChange={updateNote} placeholder="เช่น ควรเป็น 1,500 บาท" />
             <Button isDisabled={exporting || !isReady} onPress={() => setPlacing(!placing)}>
               {placing ? "ยกเลิกการเลือกตำแหน่ง" : "เลือกตำแหน่งวางข้อความ"}
             </Button>

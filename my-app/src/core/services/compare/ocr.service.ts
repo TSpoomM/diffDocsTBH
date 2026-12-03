@@ -1,6 +1,7 @@
 import type { Bbox, Worker } from "tesseract.js";
 import { basePathService } from "@/core/services/client/basePath.service";
 import { OcrImage } from "./ocrImage";
+import { OcrNoise } from "./ocrNoise";
 import type {
   OcrPageModel,
   OcrProgressModel,
@@ -86,13 +87,23 @@ export class OcrService {
           const lines: OcrLineModel[] = (data.blocks ?? []).flatMap((block) =>
             block.paragraphs.flatMap((paragraph) => paragraph.lines.map((line) => {
               let text = "";
-              const words = line.words.filter((word) => word.text.trim()).map((word) => {
+              // Stamps, signatures and watermarks read as gibberish runs; leave them out (see OcrNoise).
+              const typed = OcrNoise.keep(line.words.filter((word) => word.text.trim()).map((word) => ({
+                // No confidence given: trust the word rather than drop it.
+                word, text: word.text, confidence: Number.isFinite(word.confidence) ? word.confidence : 100,
+                x0: word.bbox.x0 / canvas.width, x1: word.bbox.x1 / canvas.width,
+              }))).map((entry) => entry.word);
+              const words = typed.map((word) => {
                 if (text) text += " ";
                 const start = text.length;
                 text += word.text.trim();
                 return { text: word.text.trim(), start, end: text.length, rect: rect(word.bbox) };
               });
-              return { text, words, rect: rect(line.bbox) };
+              if (!words.length) return { text, words, rect: rect(line.bbox) };
+              // The line box shrinks to what's left, so dropped noise doesn't widen it.
+              const left = Math.min(...typed.map((word) => word.bbox.x0));
+              const right = Math.max(...typed.map((word) => word.bbox.x1));
+              return { text, words, rect: rect({ ...line.bbox, x0: left, x1: right }) };
             })),
           ).filter((line) => line.text);
           pages.push({ page: n, text: lines.length ? lines.map((line) => line.text).join("\n") : data.text,

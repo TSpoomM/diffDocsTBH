@@ -1,11 +1,15 @@
-import type { CompareProfile } from "@/core/models/compare/customerProfile.model";
+import type { ChecklistItem, CheckMethod, CompareProfile, ForbiddenPhrase, HeadingRule } from "@/core/models/compare/customerProfile.model";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import type { SiBlCheck, SiBlDiffPart, SiBlResult, SiBlStatus } from "@/core/models/compare/siBl.model";
-import type { BlFieldValue, FieldValue, Located, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
+import type { BlFieldValue, FieldValue, LayoutItem, Located, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
+import { BlConsistencyService, type ReferenceTotals } from "./blConsistency.service";
 import { BlFieldExtractorService, type BlDocument } from "./blFieldExtractor.service";
+import { ContinuationService } from "./continuation.service";
+import { PhrasePattern } from "./phrasePattern";
 import { DocLayoutService } from "./docLayout.service";
+import { ExactTextService } from "./exactText.service";
 import { SI_BL_FIELDS } from "./siBlFields";
-import { SiFieldExtractorService, type SiGoodsSection } from "./siFieldExtractor.service";
+import { SiFieldExtractorService, type SiDocument, type SiGoodsSection } from "./siFieldExtractor.service";
 import { SiBlValueService, type DiffOp } from "./siBlValue.service";
 
 type Evidence = { si: Located[]; bl: Located[] };
@@ -25,14 +29,19 @@ type Reference = { name: string; field: (field: SiBlFieldDef) => FieldValue | nu
 export class SiBlComparerService {
   private readonly siReader = new SiFieldExtractorService();
   private readonly blReader = new BlFieldExtractorService();
+  private readonly consistency = new BlConsistencyService();
 
+  /** `whole`: the full values compared, when `evidence` marks only the differing words inside them. */
   private static check(base: Omit<SiBlCheck, "siPage" | "blPage" | "siRects" | "blRects">, siPage: number,
-    evidence: Evidence): SiBlCheck {
+    evidence: Evidence, whole?: Evidence): SiBlCheck {
     const pages = (located: Located[]) => located.map(entry => entry.page);
+    const rects = (located: Located[]) => located.map(entry => entry.rect);
     return {
-      ...base, siPage: evidence.si[0]?.page ?? siPage, blPage: evidence.bl[0]?.page ?? null,
-      siRects: evidence.si.map(entry => entry.rect), blRects: evidence.bl.length ? evidence.bl.map(entry => entry.rect) : undefined,
+      ...base, siPage: evidence.si[0]?.page ?? whole?.si[0]?.page ?? siPage, blPage: evidence.bl[0]?.page ?? whole?.bl[0]?.page ?? null,
+      siRects: rects(evidence.si), blRects: evidence.bl.length ? rects(evidence.bl) : undefined,
       siRectPages: pages(evidence.si), blRectPages: evidence.bl.length ? pages(evidence.bl) : undefined,
+      ...(whole?.si.length ? { siFieldRects: rects(whole.si), siFieldRectPages: pages(whole.si) } : {}),
+      ...(whole?.bl.length ? { blFieldRects: rects(whole.bl), blFieldRectPages: pages(whole.bl) } : {}),
     };
   }
 
@@ -57,11 +66,15 @@ export class SiBlComparerService {
     return notes.filter(Boolean).join(" · ") || undefined;
   }
 
-  /** Highlights the differing words when there are any, otherwise the whole value. */
-  private static diffEvidence(ops: DiffOp[], si: TextRun, bl: TextRun): Evidence {
+  /**
+   * Highlights the differing words. A side with none gets its whole value, unless `outlined` (the
+   * whole value is drawn as an outline anyway, so a fill would wrongly read as "differs").
+   */
+  private static diffEvidence(ops: DiffOp[], si: TextRun, bl: TextRun, outlined = false): Evidence {
     const pick = (side: "si" | "bl", run: TextRun, kind: DiffOp["op"]) => {
       const words = ops.filter(op => op.op === kind).map(op => op[side]!);
-      return words.length ? words.flatMap(token => DocLayoutService.locate(run, token.start, token.end)) : DocLayoutService.locateAll(run);
+      return words.length ? words.flatMap(token => DocLayoutService.locate(run, token.start, token.end)) :
+        outlined ? [] : DocLayoutService.locateAll(run);
     };
     return { si: pick("si", si, "missing"), bl: pick("bl", bl, "extra") };
   }
@@ -76,13 +89,42 @@ export class SiBlComparerService {
     return notes.length ? notes.join(" · ") : undefined;
   }
 
-  private compareField(field: SiBlFieldDef, si: FieldValue, bl: BlFieldValue, ref: string): SiBlCheck {
+  /** Every character the same except where lines break; a scanned BL only gets "check by eye", since OCR misreads characters. */
+  private static exactCheck(base: Pick<SiBlCheck, "id" | "label" | "expected" | "actual">, si: FieldValue, bl: BlFieldValue,
+    ref: string): SiBlCheck {
+    const result = ExactTextService.compare(si.run, bl.run);
+    if (result.status === "matched") return SiBlComparerService.check({ ...base, status: "matched" }, si.page, { si: si.located, bl: bl.located });
+    const ocr = SiBlComparerService.isOcr(bl.run);
+    return SiBlComparerService.check({ ...base, status: ocr ? "review" : result.status, diff: result.parts,
+      note: SiBlComparerService.joinNotes(SiBlComparerService.exactNote(result.missing, result.extra, ref),
+        ocr ? SiBlComparerService.OCR_NOTE : undefined) }, si.page,
+    { si: result.si, bl: result.bl }, { si: si.located, bl: bl.located });
+  }
+
+  private static exactNote(missing: string[], extra: string[], ref: string): string | undefined {
+    return SiBlComparerService.joinNotes("ต้องตรงทุกตัวอักษร (ไม่สนการตัดบรรทัด)",
+      missing.length ? `ใน${ref}เขียนว่า: ${missing.join(" · ")}` : undefined,
+      extra.length ? `ใน BL ที่ตรวจเขียนว่า: ${extra.join(" · ")}` : undefined);
+  }
+
+  private compareField(field: SiBlFieldDef, si: FieldValue, bl: BlFieldValue, ref: string, method: CheckMethod = "auto"): SiBlCheck {
     const expected = si.run.text.trim();
     const actual = bl.run.text.trim();
     const base = { id: field.id, label: field.label, expected, actual };
     if (!actual) {
       return SiBlComparerService.check({ ...base, status: "missing", note: "พบช่องนี้ใน BL แต่ไม่มีข้อความ" }, si.page,
         { si: si.located, bl: bl.emptyBox ? [bl.emptyBox] : [] });
+    }
+    if (method === "exact") return SiBlComparerService.exactCheck(base, si, bl, ref);
+    if (method === "numberExact") {
+      const siWritten = SiBlValueService.numberText(si.run.text);
+      const blWritten = SiBlValueService.numberText(bl.run.text);
+      const same = siWritten !== null && siWritten === blWritten;
+      return SiBlComparerService.check({ ...base, status: same ? "matched" : "conflict",
+        diff: same ? undefined : [{ kind: "missing", text: siWritten ?? si.run.text }, { kind: "extra", text: blWritten ?? bl.run.text }],
+        note: same ? undefined : SiBlValueService.number(si.run.text) === SiBlValueService.number(bl.run.text) ?
+          "ค่าเท่ากัน แต่รูปแบบการเขียนตัวเลขต่างกัน (ลูกค้านี้กำหนดให้เขียนเหมือนกันทุกตัว)" : `ตัวเลขไม่ตรงกับ${ref}` },
+      si.page, { si: si.located, bl: bl.located });
     }
     const ocr = SiBlComparerService.isOcr(bl.run);
     const ops = SiBlValueService.diff(SiBlValueService.tokens(si.run.text, field.ignore), SiBlValueService.tokens(bl.run.text, field.ignore));
@@ -92,7 +134,8 @@ export class SiBlComparerService {
       return SiBlComparerService.check({ ...base, status, diff: status === "matched" ? undefined : diff,
         note: SiBlComparerService.joinNotes(SiBlComparerService.wordsNote(ops, si.run.text, bl.run.text, ref),
           ocrDoubt ? SiBlComparerService.OCR_NOTE : undefined) }, si.page,
-      status === "matched" ? { si: si.located, bl: bl.located } : SiBlComparerService.diffEvidence(ops, si.run, bl.run));
+      status === "matched" ? { si: si.located, bl: bl.located } : SiBlComparerService.diffEvidence(ops, si.run, bl.run, true),
+      status === "matched" ? undefined : { si: si.located, bl: bl.located });
     }
     const siValue = SiBlValueService.normalized(field.kind, si.run.text);
     const blValue = SiBlValueService.normalized(field.kind, bl.run.text);
@@ -144,7 +187,7 @@ export class SiBlComparerService {
     const found = this.blReader.shippedOnBoard(blDoc);
     if (!found) {
       return required ? [SiBlComparerService.check({ id, label, expected, actual: "", status: "missing",
-        note: "ไม่พบข้อความ SHIPPED ON BOARD BY ... AT ... ใน BL" }, siVessel.page, { si: [...siVessel.located, ...siPort.located], bl: [] })] : [];
+        note: "ไม่พบข้อความ SHIPPED ON BOARD BY ... AT ... ใน BL" }, siVessel.page, { si: [], bl: [] })] : [];
     }
     const ocr = SiBlComparerService.isOcr(found.vessel.run);
     const siVesselKey = SiBlValueService.vessel(siVessel.run.text) ?? "";
@@ -159,18 +202,52 @@ export class SiBlComparerService {
       note: SiBlComparerService.joinNotes(vesselStatus === "conflict" ? `ชื่อเรือ/เที่ยวเรือไม่ตรงกับ${ref.name}` : undefined,
         port.status === "conflict" ? `ท่าเรือต้นทางไม่ตรงกับ${ref.name}` : undefined,
         port.ocrDoubt ? SiBlComparerService.OCR_NOTE : undefined) },
-    siVessel.page, { si: [...siVessel.located, ...siPort.located], bl: [...found.vessel.located, ...found.port.located] })];
+    siVessel.page, { si: [], bl: [...found.vessel.located, ...found.port.located] })];
   }
 
-  private checkField(field: SiBlFieldDef, ref: Reference, blDoc: BlDocument): SiBlCheck[] {
+  /**
+   * `required`: a customer profile ticked this field, so a BL without it is missing it, even for
+   * fields not every BL prints (YY.156 draft 1 left out the NET WEIGHT line the SI asks for).
+   */
+  /** The reference's value printed anywhere on the BL, under whatever heading ("PREPAID" in "OCEAN FREIGHT PREPAID"). */
+  private checkPresent(id: string, label: string, value: FieldValue, blDoc: BlDocument): SiBlCheck {
+    const expected = value.run.text.trim();
+    const found = this.blReader.findPhrase(blDoc, expected);
+    return SiBlComparerService.check({ id, label, expected, actual: found?.run.text ?? "", status: found ? "matched" : "missing",
+      note: found ? "ตรวจแค่ว่ามีใน BL (หัวข้ออะไรก็ได้)" : "ไม่พบค่านี้ที่ใดเลยใน BL" }, value.page, { si: value.located, bl: found?.located ?? [] });
+  }
+
+  /** Adds where each document's heading for the value is, so the viewer can mark heading and value together. */
+  private static withHeadings(check: SiBlCheck, si: FieldValue, bl?: BlFieldValue | null): SiBlCheck {
+    const siHeading = si.heading ?? [];
+    const blHeading = bl?.heading ?? [];
+    return { ...check,
+      ...(siHeading.length ? { siHeadingRects: siHeading.map(entry => entry.rect), siHeadingRectPages: siHeading.map(entry => entry.page) } : {}),
+      ...(blHeading.length ? { blHeadingRects: blHeading.map(entry => entry.rect), blHeadingRectPages: blHeading.map(entry => entry.page) } : {}) };
+  }
+
+  /** A BL box ending in "*" / "**", with the goods-area lines that continue it (see ContinuationService). */
+  private blField(doc: BlDocument, field: SiBlFieldDef, siValue?: string): BlFieldValue | null {
+    const value = this.blReader.field(doc, field, siValue);
+    if (!value || field.kind !== "text" || !ContinuationService.marker(value.run.text)) return value;
+    const blocks = this.blReader.goodsBlocks(doc);
+    return ContinuationService.extend(value, marker => ContinuationService.blLines(blocks, marker).map(segment => segment.run));
+  }
+
+  private checkField(field: SiBlFieldDef, ref: Reference, blDoc: BlDocument, required = false, method: CheckMethod = "auto"): SiBlCheck[] {
     const si = ref.field(field);
     if (!si) return [];
-    const bl = this.blReader.field(blDoc, field, si.run.text);
-    if (bl) return [this.compareField(field, si, bl, ref.name)];
+    if (method === "present") return [SiBlComparerService.withHeadings(this.checkPresent(field.id, field.label, si, blDoc), si)];
+    const bl = this.blField(blDoc, field, si.run.text);
+    if (bl) return [SiBlComparerService.withHeadings(this.compareField(field, si, bl, ref.name, method), si, bl)];
+    if (field.optionalOnBl && required) {
+      return [SiBlComparerService.withHeadings(SiBlComparerService.check({ id: field.id, label: field.label, expected: si.run.text.trim(), actual: "",
+        status: "missing", note: "รายการตรวจของลูกค้านี้กำหนดให้ BL ต้องมีหัวข้อนี้ แต่ไม่พบใน BL" }, si.page, { si: si.located, bl: [] }), si)];
+    }
     if (field.optionalOnBl) return [];
-    return [SiBlComparerService.check({ id: field.id, label: field.label, expected: si.run.text.trim(), actual: "",
+    return [SiBlComparerService.withHeadings(SiBlComparerService.check({ id: field.id, label: field.label, expected: si.run.text.trim(), actual: "",
       status: "review", note: "หาช่องนี้ใน BL ไม่พบ (หัวข้ออาจถูกตราประทับทับหรือ OCR อ่านไม่ออก) โปรดตรวจด้วยคน" },
-    si.page, { si: si.located, bl: [] })];
+    si.page, { si: si.located, bl: [] }), si)];
   }
 
   /**
@@ -210,13 +287,13 @@ export class SiBlComparerService {
    * printed somewhere else on the BL (moved to another box), else the closest goods line
    * diffed word by word, else not on the BL at all.
    */
-  private matchGoodsLine(line: TextRun, windows: GoodsWindow[], blDoc: BlDocument): GoodsLineMatch {
+  private matchGoodsLine(line: TextRun, windows: GoodsWindow[], blDoc: BlDocument, wholeWords = false): GoodsLineMatch {
     // A window that is exactly the line beats one that merely contains it: a lone "STR" line is
     // the "STR" line of the marks, not the "STR" inside "NATURAL RUBBER STR20".
     const keys = SiBlValueService.tokens(line.text).map(token => token.key).join(" ");
     const whole = (window: GoodsWindow) => SiBlValueService.tokens(window.run.text).map(token => token.key).join(" ") === keys;
     for (const window of [...windows.filter(whole), ...windows.filter(window => !whole(window))]) {
-      const found = BlFieldExtractorService.findPhraseIn([window.run], line.text);
+      const found = BlFieldExtractorService.findPhraseIn([window.run], line.text, wholeWords);
       if (!found) continue;
       // Only the BL lines the phrase covers are used; the window may reach past it.
       const items = new Set(found.run.spans.map(span => span.item));
@@ -240,16 +317,20 @@ export class SiBlComparerService {
    * container list, into the consignee box) is still found. BL lines inside the paragraphs
    * that carry the SI's goods but match no SI line are reported as extra.
    */
-  private checkGoods(sections: SiGoodsSection[], blDoc: BlDocument): SiBlCheck[] {
+  private checkGoods(sections: SiGoodsSection[], blDoc: BlDocument, exact: (id: string) => boolean = () => false,
+    accounted: (segment: Segment) => boolean = () => false): SiBlCheck[] {
     const blocks = this.blReader.goodsBlocks(blDoc);
     const windows = SiBlComparerService.goodsWindows(blocks);
     return sections.map(section => {
       const lines = section.lines.filter(line => SiBlValueService.tokens(line.text).length);
       const ranked = SiBlComparerService.rankWindows(windows, lines);
-      const matches = lines.map(line => this.matchGoodsLine(line, ranked, blDoc));
+      const strict = exact(section.id);
+      const matches = lines.map(line => this.matchGoodsLine(line, ranked, blDoc, strict));
       const used = new Set(matches.flatMap(match => match.segments));
+      // Lines another check accounts for (a box's "*" continuation, wording the customer asked for,
+      // the net weight, the shipped-on-board notation) were added on purpose: they are not extra goods.
       const extras = blocks.filter(block => block.filter(segment => used.has(segment)).length * 2 >= block.length)
-        .flatMap(block => block.filter(segment => !used.has(segment)));
+        .flatMap(block => block.filter(segment => !used.has(segment) && !accounted(segment)));
       const found = matches.filter(match => match.bl);
       const actual = [...found.map(match => match.bl!.text), ...extras.map(segment => segment.text)].join(" ");
       const base = { id: section.id, label: section.label, expected: section.run.text, actual };
@@ -267,7 +348,18 @@ export class SiBlComparerService {
       let ocrDoubt = false;
       const worsen = (next: SiBlStatus) => { if (rank[next] > rank[status]) status = next; };
       for (const match of matches) {
-        if (match.kind === "matched") {
+        const exactResult = strict && match.kind === "matched" ? ExactTextService.compare(match.si, match.bl!) : null;
+        if (exactResult && exactResult.status !== "matched") {
+          // Same words, written differently: every character counts for this customer.
+          const ocr = SiBlComparerService.isOcr(match.bl!);
+          worsen(ocr ? "review" : exactResult.status);
+          ocrDoubt ||= ocr;
+          diff.push(...exactResult.parts);
+          missingWords.push(...exactResult.missing);
+          extraWords.push(...exactResult.extra);
+          evidence.si.push(...exactResult.si);
+          evidence.bl.push(...exactResult.bl);
+        } else if (match.kind === "matched") {
           diff.push({ kind: "same", text: match.si.text });
         } else if (match.kind === "moved") {
           worsen("review");
@@ -306,17 +398,121 @@ export class SiBlComparerService {
         ocrDoubt ? SiBlComparerService.OCR_NOTE : undefined);
       const allEvidence = { si: matches.flatMap(match => DocLayoutService.locateAll(match.si)), bl: found.flatMap(match => match.located) };
       return SiBlComparerService.check({ ...base, status, diff: status === "matched" ? undefined : diff, note }, section.page,
-        status === "matched" ? allEvidence : evidence);
+        status === "matched" ? allEvidence : evidence, status === "matched" ? undefined : allEvidence);
     });
   }
 
-  /** A customer's required wording, found anywhere on the BL. */
-  private checkPhrases(phrases: string[], blDoc: BlDocument): SiBlCheck[] {
-    return phrases.map((phrase, index) => {
-      const found = this.blReader.findPhrase(blDoc, phrase);
-      return SiBlComparerService.check({ id: `phrase-${index}`, label: "ข้อความที่ BL ต้องมี", expected: phrase,
-        actual: found?.run.text ?? "", status: found ? "matched" : "missing",
-        note: found ? undefined : "ไม่พบข้อความนี้ใน BL ตามที่กำหนดไว้สำหรับลูกค้านี้" }, 1, { si: [], bl: found?.located ?? [] });
+  /**
+   * The BL text closest to a required wording that isn't there as written: "21 DAYS FREE DEMURAGE AND
+   * 10 DAYS…" for "14 DAYS FREE DEMURRAGE AND 14 DAYS…". Only wordings of 4+ words, and only when most
+   * words agree, so "PRODUCT OF THAILAND" is not mistaken for "COUNTRY OF ORIGIN: THAILAND". A "{เลข}"
+   * slot takes any figure, so only the misspelt words show.
+   */
+  private static nearPhrase(blDoc: BlDocument, phrase: string): { run: TextRun; ops: DiffOp[] } | null {
+    const wanted = PhrasePattern.forNearMatch(phrase, []).wanted;
+    if (wanted.length < 4) return null;
+    const windows = [...blDoc.rows, ...blDoc.blocks.flatMap(block => [1, 2, 3].flatMap(size =>
+      block.slice(0, Math.max(0, block.length - size + 1)).map((_, start) =>
+        DocLayoutService.joinRuns(block.slice(start, start + size).map(segment => segment.run)))))];
+    let best: { run: TextRun; ops: DiffOp[]; score: number } | null = null;
+    for (const run of windows) {
+      const { got } = PhrasePattern.forNearMatch(phrase, SiBlValueService.tokens(run.text));
+      if (!got.length) continue;
+      const ops = SiBlValueService.diff(wanted, got);
+      const score = 2 * ops.filter(op => op.op === "same").length / (wanted.length + got.length);
+      if (!best || score > best.score) best = { run, ops, score };
+    }
+    return best && best.score >= 0.6 ? best : null;
+  }
+
+  /**
+   * The customer's required wordings, and the BL items each was found in (exactly or nearly). A wording
+   * with slots ("{เลข} DAYS FREE…") that is there goes to a person with the values the BL has in the
+   * slots: the system knows the wording, not the figures agreed for this order.
+   */
+  private checkPhrases(phrases: string[], blDoc: BlDocument): { checks: SiBlCheck[]; items: LayoutItem[] } {
+    const items: LayoutItem[] = [];
+    const checks = phrases.map((phrase, index) => {
+      const base = { id: `phrase-${index}`, label: "ข้อความที่ BL ต้องมี", expected: phrase };
+      if (PhrasePattern.hasSlots(phrase)) {
+        const pattern = this.blReader.findPattern(blDoc, phrase);
+        if (pattern) {
+          items.push(...pattern.value.run.spans.map(span => span.item));
+          return SiBlComparerService.check({ ...base, actual: pattern.value.run.text, status: "review", manual: true,
+            note: `ข้อความถูกต้องตามรูปแบบ · ค่าที่ BL ใส่ในช่องว่าง: ${pattern.values.join(" / ")} · โปรดตรวจว่าตรงกับที่ตกลงไว้ใน order นี้` },
+          1, { si: [], bl: pattern.value.located });
+        }
+      } else {
+        const found = this.blReader.findPhrase(blDoc, phrase);
+        if (found) {
+          items.push(...found.run.spans.map(span => span.item));
+          return SiBlComparerService.check({ ...base, actual: found.run.text, status: "matched" }, 1, { si: [], bl: found.located });
+        }
+      }
+      const near = SiBlComparerService.nearPhrase(blDoc, phrase);
+      if (!near) {
+        return SiBlComparerService.check({ ...base, actual: "", status: "missing",
+          note: "ไม่พบข้อความนี้ใน BL ตามที่กำหนดไว้สำหรับลูกค้านี้" }, 1, { si: [], bl: [] });
+      }
+      items.push(...near.run.spans.map(span => span.item));
+      const wanted: TextRun = { text: phrase, spans: [] };
+      return SiBlComparerService.check({ ...base, actual: near.run.text.trim(), status: "conflict",
+        diff: SiBlValueService.parts(near.ops, phrase, near.run.text),
+        note: SiBlComparerService.joinNotes("พบข้อความนี้ใน BL แต่เขียนไม่ตรงกับที่ลูกค้ากำหนด",
+          SiBlComparerService.wordsNote(near.ops, phrase, near.run.text, "ข้อความที่กำหนด")) }, 1,
+      SiBlComparerService.diffEvidence(near.ops, wanted, near.run, true), { si: [], bl: DocLayoutService.locateAll(near.run) });
+    });
+    return { checks, items };
+  }
+
+  /**
+   * What a person confirms on every BL of this customer (the agent at destination). The system points at
+   * the first paragraph holding one of the item's keywords; the person decides. Box titles are not
+   * paragraphs ("(7) Forwarding Agent-References" is not an agent).
+   */
+  private checkChecklist(items: ChecklistItem[], blDoc: BlDocument): { checks: SiBlCheck[]; items: LayoutItem[] } {
+    const used: LayoutItem[] = [];
+    const checks = items.map((item, index) => {
+      const base = { id: `checklist-${index}`, label: item.title, expected: item.title, manual: true };
+      if (!item.keywords.length) {
+        return SiBlComparerService.check({ ...base, actual: "", status: "review", note: "ข้อนี้ให้คนตรวจทุกครั้ง" }, 1, { si: [], bl: [] });
+      }
+      for (const block of blDoc.blocks) {
+        const lines = block.filter(segment => !blDoc.headings.has(segment));
+        const keyword = item.keywords.find(word => lines.some(segment => BlFieldExtractorService.findPhraseIn([segment.run], word)));
+        if (!keyword) continue;
+        const run = DocLayoutService.joinRuns(lines.map(segment => segment.run));
+        used.push(...run.spans.map(span => span.item));
+        const seen = lines.slice(0, 3).map(segment => segment.text.trim()).join(" / ") + (lines.length > 3 ? " / …" : "");
+        return SiBlComparerService.check({ ...base, actual: run.text.trim(), status: "review",
+          note: `ระบบเห็นว่า: ${seen} (เจอคำว่า ${keyword}) · โปรดตรวจว่าถูกต้อง แล้วติ๊ก “ตรวจแล้ว”` }, 1,
+        { si: [], bl: DocLayoutService.locateAll(run) });
+      }
+      return SiBlComparerService.check({ ...base, actual: "", status: "missing", manual: undefined,
+        note: `ไม่พบใน BL (หาจากคำว่า ${item.keywords.join(", ")}) · ถ้า BL ต้องมีข้อนี้ ให้แจ้งสายเรือเพิ่ม` }, 1, { si: [], bl: [] });
+    });
+    return { checks, items: used };
+  }
+
+  /**
+   * A customer's forbidden wording: anywhere on the BL, or only inside one box (TEL / FAX in the
+   * shipper box). Found wording is a conflict; a box the BL doesn't have needs a person.
+   */
+  private checkForbidden(rules: ForbiddenPhrase[], blDoc: BlDocument): SiBlCheck[] {
+    return rules.map((rule, index) => {
+      const field = rule.field ? SI_BL_FIELDS.find(candidate => candidate.id === rule.field) : undefined;
+      const where = field ? `ในช่อง ${field.label}` : "ใน BL";
+      const base = { id: `forbidden-${index}`, label: "ข้อความที่ BL ห้ามมี", expected: `ห้ามมี "${rule.phrase}" ${where}` };
+      const box = field ? this.blReader.field(blDoc, field) : null;
+      if (field && !box?.run.text.trim()) {
+        return SiBlComparerService.check({ ...base, actual: "", status: "review",
+          note: `หาช่อง ${field.label} ใน BL ไม่พบ จึงตรวจกฎนี้ไม่ได้ โปรดตรวจด้วยคน` }, 1, { si: [], bl: box?.emptyBox ? [box.emptyBox] : [] });
+      }
+      const found = box ? BlFieldExtractorService.findPhraseIn([box.run], rule.phrase) : this.blReader.findPhrase(blDoc, rule.phrase);
+      return SiBlComparerService.check({ ...base, actual: found ? (box?.run.text.trim() ?? found.run.text) : "",
+        status: found ? "conflict" : "matched",
+        note: found ? `พบ "${rule.phrase}" ${where} ซึ่งลูกค้านี้กำหนดว่าห้ามมี โปรดให้สายเรือลบออก` : undefined },
+      1, { si: [], bl: found?.located ?? [] }, found && box ? { si: [], bl: box.located } : undefined);
     });
   }
 
@@ -340,6 +536,63 @@ export class SiBlComparerService {
     status === "matched" ? { si: [], bl: [] } : SiBlComparerService.diffEvidence(ops, ref, bl));
   }
 
+  /** The profile check a result belongs to ("blank-2" comes from "blankFields"). */
+  private static checkIdOf(resultId: string): string {
+    return resultId.startsWith("blank-") ? "blankFields" : resultId;
+  }
+
+  private static readonly STATUS_WORDS: Record<SiBlStatus, string> = {
+    matched: "ตรงกัน", conflict: "ไม่ตรงกัน", missing: "ไม่พบใน BL", review: "ไม่แน่ใจ",
+  };
+
+  /** A check this customer has a person decide: what the system saw stays, the verdict becomes "check by eye". */
+  private static manual(check: SiBlCheck): SiBlCheck {
+    return { ...check, status: "review", manual: true,
+      note: SiBlComparerService.joinNotes(`กำหนดให้ตรวจด้วยคน · ระบบเห็นว่า: ${SiBlComparerService.STATUS_WORDS[check.status]}`, check.note) };
+  }
+
+  /**
+   * SI headings with no BL field of their own (BRANCH REF, REMARKS): the value under the heading
+   * must be on the BL ("present"), or both places are shown for a person to judge ("manual").
+   */
+  private checkHeadingRules(rules: HeadingRule[], siDoc: SiDocument, blDoc: BlDocument): SiBlCheck[] {
+    const headings = this.siReader.headings(siDoc);
+    return rules.map((rule, index) => {
+      const id = `heading-${index}`;
+      const label = `${rule.title} (หัวข้อจาก SI)`;
+      const heading = headings.find(candidate => DocLayoutService.normalize(candidate.title) === DocLayoutService.normalize(rule.title));
+      const value = heading?.value;
+      if (!value?.run.text.trim()) {
+        return SiBlComparerService.check({ id, label, expected: rule.title, actual: "", status: "review",
+          note: heading ? "หัวข้อนี้ใน SI ไม่มีค่า โปรดตรวจด้วยคน" : "ไม่พบหัวข้อนี้ใน SI ฉบับนี้ โปรดตรวจด้วยคน" },
+        heading?.label.page ?? 1, { si: heading ? DocLayoutService.locateAll(heading.label.run) : [], bl: [] });
+      }
+      const present = this.checkPresent(id, label, value, blDoc);
+      return rule.method === "manual" ? { ...SiBlComparerService.manual(present), note: SiBlComparerService.joinNotes(
+        "กำหนดให้ตรวจด้วยคน", present.status === "matched" ? "ระบบพบค่านี้ใน BL ตามที่ไฮไลต์" : "ระบบหาค่านี้ใน BL ไม่พบ") } : present;
+    });
+  }
+
+  /** The reference's total packages and gross weight, for the container lines to add up to. */
+  private referenceTotals(ref: Reference): ReferenceTotals {
+    const total = (id: string) => {
+      const value = ref.field(SI_BL_FIELDS.find(field => field.id === id)!);
+      const number = value ? SiBlValueService.number(value.run.text) : null;
+      return value && number !== null ? { value: number, located: value.located } : null;
+    };
+    return { name: ref.name.trim(), packages: total("packages"), gross: total("gross") };
+  }
+
+  /** The BL checked against itself (vessel named the same everywhere, containers adding up); no SI needed. */
+  private checkBlConsistency(blDoc: BlDocument, enabled: (id: string) => boolean, reference?: ReferenceTotals): SiBlCheck[] {
+    const containers = enabled("containerNumbers") || enabled("containerTotals") ? this.consistency.containers(blDoc) : [];
+    return [
+      ...(enabled("vesselConsistency") ? this.consistency.checkVessel(blDoc) : []),
+      ...(enabled("containerNumbers") ? this.consistency.checkContainerNumbers(blDoc, containers) : []),
+      ...(enabled("containerTotals") ? this.consistency.checkContainerTotals(blDoc, containers, reference) : []),
+    ];
+  }
+
   /**
    * Runs every check, or only those a customer profile lists, plus the profile's required BL wording.
    * The reference (left) document may be an SI or another BL, e.g. a confirmed BL against a new
@@ -350,23 +603,51 @@ export class SiBlComparerService {
     const referenceIsBl = BlFieldExtractorService.looksLikeBl(si);
     const siDoc = referenceIsBl ? null : this.siReader.read(si);
     const refDoc = referenceIsBl ? this.blReader.read(si) : null;
+    const siGoods = siDoc ? this.siReader.goods(si, siDoc) : [];
+    const siContinuation = ContinuationService.siBlocks(siGoods);
+    const continued = new Set(siContinuation.flatMap(block => block.lines));
+    // The description without the lines that continue a party box: those are compared with the box.
+    const goodsSections = siGoods.map(section => {
+      if (!section.lines.some(line => continued.has(line))) return section;
+      const lines = section.lines.filter(line => !continued.has(line));
+      return { ...section, lines, run: DocLayoutService.joinRuns(lines) };
+    });
     const ref: Reference = refDoc ? {
       name: " BL ต้นฉบับ",
       field: field => {
-        const value = this.blReader.field(refDoc, { ...field, bl: { ...field.bl, searchSiValue: false } });
+        const value = this.blField(refDoc, { ...field, bl: { ...field.bl, searchSiValue: false } });
         return value?.run.text.trim() ? value : null;
       },
-    } : { name: " SI", field: field => this.siReader.field(siDoc!, field) };
+    } : { name: " SI", field: field => {
+      // A party box ending in "*" carries on in the description ("*TAX ID:… EMAIL:…").
+      const value = this.siReader.field(siDoc!, field);
+      return value && field.kind === "text" ? ContinuationService.extend(value, marker => ContinuationService.siLines(siContinuation, marker)) : value;
+    } };
     const enabled = (id: string) => !profile || profile.checks.includes(id);
+    const method = (id: string): CheckMethod => profile?.methods?.[id] ?? "auto";
+    const phrases = this.checkPhrases(profile?.requiredPhrases ?? [], blDoc);
+    const checklist = this.checkChecklist(profile?.checklist ?? [], blDoc);
+    const accountedItems = new Set<LayoutItem>([...phrases.items, ...checklist.items]);
+    const net = this.blReader.field(blDoc, SI_BL_FIELDS.find(field => field.id === "net")!);
+    const onBoard = this.blReader.shippedOnBoard(blDoc);
+    for (const run of [net?.run, onBoard?.vessel.run, onBoard?.port.run]) run?.spans.forEach(span => accountedItems.add(span.item));
+    // A line holding any part another check used ("NET WEIGHT : 201,600.00 KGS" holds the net value).
+    const accounted = (segment: Segment) => ContinuationService.isContinuation(segment.text) ||
+      segment.run.spans.some(span => accountedItems.has(span.item));
     const goods = refDoc ? (enabled("marks") || enabled("description") ? [this.checkGoodsBetweenBls(refDoc, blDoc)] : []) :
-      this.checkGoods(this.siReader.goods(si, siDoc!), blDoc).filter(check => enabled(check.id));
+      this.checkGoods(goodsSections, blDoc, id => method(id) === "exact", accounted).filter(check => enabled(check.id));
     const checks = [
-      ...SI_BL_FIELDS.filter(field => enabled(field.id)).flatMap(field => this.checkField(field, ref, blDoc)),
+      ...SI_BL_FIELDS.filter(field => enabled(field.id))
+        .flatMap(field => this.checkField(field, ref, blDoc, Boolean(profile), method(field.id))),
       ...(enabled("onboardNotation") ? this.checkOnboardNotation(ref, blDoc, Boolean(profile)) : []),
       ...goods,
       ...(enabled("blankFields") ? this.checkBlankFields(blDoc) : []),
-      ...this.checkPhrases(profile?.requiredPhrases ?? [], blDoc),
-    ];
+      ...this.checkBlConsistency(blDoc, enabled, this.referenceTotals(ref)),
+      ...phrases.checks,
+      ...checklist.checks,
+      ...this.checkForbidden(profile?.forbiddenPhrases ?? [], blDoc),
+      ...(siDoc ? this.checkHeadingRules(profile?.headingRules ?? [], siDoc, blDoc) : []),
+    ].map(check => method(SiBlComparerService.checkIdOf(check.id)) === "manual" ? SiBlComparerService.manual(check) : check);
     const reference = refDoc ? this.blReader.headings(refDoc) : this.siReader.headings(siDoc!).map(heading => ({
       page: heading.label.page, title: heading.title, value: heading.value?.run.text.trim() ?? "", fieldId: heading.fieldId,
     }));

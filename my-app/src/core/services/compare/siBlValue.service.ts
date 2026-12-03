@@ -161,12 +161,17 @@ export class SiBlValueService {
     return match ? iso(match[3], Number(match[2]), match[1]) : null;
   }
 
-  /** First number followed by KG/KGS, otherwise the first number. */
-  static number(text: string): number | null {
+  /** First number followed by KG/KGS, otherwise the first number, as written ("203,360.000"). */
+  static numberText(text: string): string | null {
     const pattern = /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(\s*KGS?\b)?/gi;
     const numbers = [...text.matchAll(pattern)];
-    const chosen = numbers.find(match => match[2]) ?? numbers[0];
-    return chosen ? parseFloat(chosen[1].replace(/,/g, "")) : null;
+    return (numbers.find(match => match[2]) ?? numbers[0])?.[1] ?? null;
+  }
+
+  /** First number followed by KG/KGS, otherwise the first number. */
+  static number(text: string): number | null {
+    const written = SiBlValueService.numberText(text);
+    return written === null ? null : parseFloat(written.replace(/,/g, ""));
   }
 
   static vessel(text: string): string | null {

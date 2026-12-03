@@ -1,3 +1,27 @@
+import type { Located } from "./siBlField.model";
+
+/** Wording the BL must not carry: anywhere (`field` null) or inside one box, e.g. TEL in the shipper box. */
+export type ForbiddenPhrase = { field: string | null; phrase: string };
+
+/**
+ * How one check compares, chosen per customer. "auto" is the system's own way for that field
+ * (words for text, value for figures, same day for dates); "exact" wants every character the same
+ * except where lines break; "numberExact" wants the figure written the same (203,360.000);
+ * "present" only wants the SI value somewhere on the BL, under any heading; "manual" points at
+ * both places and leaves the verdict to a person.
+ */
+export type CheckMethod = "auto" | "exact" | "numberExact" | "present" | "manual";
+
+/** An SI heading with no BL field of its own (BRANCH REF, REMARKS), checked by its value alone. */
+export type HeadingRule = { title: string; method: "present" | "manual" };
+
+/**
+ * Something a person confirms on every BL of this customer because the system cannot know the right
+ * value (the agent at destination differs per carrier). `keywords` let the system point at where it
+ * probably is ("AGENCY", "AGENT"); without any, the item is just a reminder.
+ */
+export type ChecklistItem = { title: string; keywords: string[] };
+
 /** What to check for one customer's shipments. */
 export type CustomerProfile = {
   id: number;
@@ -6,16 +30,42 @@ export type CustomerProfile = {
   keywords: string[];
   /** Check ids to run (see SI_BL_CHECK_OPTIONS). */
   checks: string[];
-  /** Wording that must appear somewhere on the BL, e.g. "14 DAYS FREE DEMURRAGE". */
+  /**
+   * Wording that must appear somewhere on the BL, e.g. "14 DAYS FREE DEMURRAGE". Parts that change per
+   * order are written as slots: "{เลข}" a figure, "{ข้อความ}" a few words.
+   */
   requiredPhrases: string[];
+  forbiddenPhrases: ForbiddenPhrase[];
+  /** Method per check id; a check missing here runs "auto". */
+  methods: Record<string, CheckMethod>;
+  headingRules: HeadingRule[];
+  checklist: ChecklistItem[];
   updatedBy: string | null;
   updatedAt: string | null;
 };
 
-export type CustomerProfileInput = Pick<CustomerProfile, "name" | "keywords" | "checks" | "requiredPhrases"> & { id?: number };
+export type CustomerProfileInput = Pick<CustomerProfile, "name" | "keywords" | "checks" | "requiredPhrases" | "forbiddenPhrases" |
+  "methods" | "headingRules" | "checklist"> &
+  { id?: number };
+
+export type CustomerProfileLogAction = "create" | "update" | "delete";
+
+/** One entry of a customer's history: who did what and when. Kept after the customer is deleted. */
+export type CustomerProfileLog = {
+  id: number;
+  profileId: number;
+  /** The name at the time, so deleted or renamed customers still read right. */
+  profileName: string;
+  action: CustomerProfileLogAction;
+  /** What changed, one line each, in words a reviewer reads (e.g. "เปลี่ยนวิธีตรวจ GROSS: … → …"). */
+  changes: string[];
+  actorId: string;
+  actorName: string | null;
+  createdAt: string;
+};
 
 /** The part of a profile the comparison needs. */
-export type CompareProfile = Pick<CustomerProfile, "checks" | "requiredPhrases">;
+export type CompareProfile = Pick<CustomerProfile, "checks" | "requiredPhrases"> & Partial<Pick<CustomerProfile, "forbiddenPhrases" | "methods" | "headingRules" | "checklist">>;
 
 /** One heading found in a sample SI, what was under it, and the check it leads to (if any). */
 export type SiHeadingFinding = {
@@ -28,6 +78,9 @@ export type SiHeadingFinding = {
   checkLabel: string | null;
   /** Why this finding does or doesn't become a check, for the person confirming it. */
   reason: string;
+  /** Where the heading and its value are on the SI, to show them on the document. */
+  headingRects?: Located[];
+  valueRects?: Located[];
 };
 
 /** What a sample SI says about a customer's check list. */

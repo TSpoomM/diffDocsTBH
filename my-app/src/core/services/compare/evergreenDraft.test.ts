@@ -15,10 +15,13 @@ describe("SI YY.156 against Evergreen draft 1 (text layer)", () => {
   it("reads every box, including values printed inside the title's line", () => {
     expect(Object.fromEntries(compare().checks.map(entry => [entry.id, entry.status]))).toEqual({
       shipper: "conflict", // SONGKHLLA on the BL
-      consignee: "review", notify: "review", // TAX ID added from the SI description
+      // TAX ID and e-mail: the SI continues both boxes with "*" under DESCRIPTION, the BL moves TAX ID into
+      // the box and continues the e-mail with "*" / "**". Read as one value each, they agree.
+      consignee: "matched", notify: "matched",
       receipt: "matched", loading: "matched", vessel: "matched", discharge: "matched", delivery: "matched",
       freight: "matched", onboard: "review", originals: "matched", packages: "matched", gross: "matched",
-      marks: "matched", description: "review",
+      marks: "matched", description: "matched",
+      vesselConsistency: "matched", containerNumbers: "matched", containerTotals: "matched",
     });
   });
 
@@ -27,7 +30,7 @@ describe("SI YY.156 against Evergreen draft 1 (text layer)", () => {
   });
 
   it("reads the notify box to its end even though the next title carries a symbol in another font", () => {
-    expect(check("notify")?.actual).toMatch(/PHAM NHAT MINH TAX ID:3801286363 \*\*$/);
+    expect(check("notify")?.actual).toMatch(/PHAM NHAT MINH TAX ID:3801286363 \*\*\s+\*\* EMAIL:HHVN\.IMPORT@HAOHUATIRE\.COM$/);
   });
 
   it("treats CAT LAI and CATLAI as the same words", () => {
@@ -46,11 +49,11 @@ describe("SI YY.156 against Evergreen draft 1 (text layer)", () => {
     expect(check("marks")?.status).toBe("matched");
   });
 
-  it("finds goods text moved to another box and asks about it, and names the duplicated line", () => {
+  it("leaves the \"*\" continuation of the party boxes out of the goods", () => {
     const description = check("description");
-    expect(description?.note).toContain("*TAX ID:3801286363");
-    expect(description?.diff?.filter(part => part.kind === "extra")).toEqual([{ kind: "extra", text: "** EMAIL:HHVN.IMPORT@HAOHUATIRE.COM" }]);
-    expect(description?.diff?.some(part => part.kind === "missing")).toBe(false);
+    expect(description?.status).toBe("matched");
+    expect(description?.expected).not.toContain("TAX ID");
+    expect(check("consignee")?.actual).toMatch(/TAX ID:3801286363 \*\s+\* EMAIL:HHVN\.IMPORT@HAOHUATIRE\.COM$/);
   });
 
   it("lists the headings it found in both documents, with the text under each", () => {

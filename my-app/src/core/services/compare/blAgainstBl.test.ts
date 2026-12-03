@@ -20,7 +20,7 @@ describe("a confirmed BL against a new draft", () => {
 
   it("reads both BLs box by box, so unchanged boxes match", () => {
     const failing = compare().checks.filter(check => check.status !== "matched").map(check => check.id);
-    expect(failing).toEqual(["onboardNotation", "goods", "blank-0"]);
+    expect(failing).toEqual(["onboardNotation", "goods", "blank-0", "vesselConsistency"]);
   });
 
   it("names exactly the words that changed between the two drafts", () => {
@@ -47,7 +47,8 @@ describe("SI XN.214 against BL draft 1 (reviewers found exactly two errors)", ()
   const failing = (status: string) => result().checks.filter(check => check.status === status).map(check => check.id);
 
   it("flags the two errors the reviewers marked, and nothing else in red", () => {
-    expect(failing("conflict")).toEqual(["onboardNotation"]); // SINAR BANDUNG should be SINAR BINTAN
+    // SINAR BANDUNG should be SINAR BINTAN: wrong against the SI, and against the BL's own vessel box.
+    expect(failing("conflict")).toEqual(["onboardNotation", "vesselConsistency"]);
     expect(failing("missing")).toEqual(["blank-0"]); // PRODUCTION DATE: left without a date
     expect(result().checks.find(check => check.id === "blank-0")?.actual).toBe("PRODUCTION DATE:");
   });

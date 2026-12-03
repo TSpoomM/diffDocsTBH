@@ -1,4 +1,5 @@
 import { adminService, InvalidAdminInputError } from "@/core/services/server/admin.service";
+import { errorResponse } from "@/lib/server/apiError";
 import { adminAuthService } from "@/lib/server/adminAuth";
 import { LastSuperAdminError } from "@/core/errors/lastSuperAdminError";
 import { SuperAdminRequiredError } from "@/core/errors/superAdminRequiredError";
@@ -15,8 +16,7 @@ class AdminsRoute {
 
       return Response.json({ data: await adminService.list() });
     } catch (error) {
-      console.error("GET /api/admins", error);
-      return Response.json({ message: "โหลดรายชื่อ admin ไม่สำเร็จ" }, { status: 500 });
+      return errorResponse("GET /api/admins", error, "โหลดรายชื่อ admin ไม่สำเร็จ", 500);
     }
   }
 
@@ -38,8 +38,7 @@ class AdminsRoute {
         return Response.json({ message: error.message }, { status: 400 });
       }
 
-      console.error("POST /api/admins", error);
-      return Response.json({ message: "บันทึก admin ไม่สำเร็จ" }, { status: 500 });
+      return errorResponse("POST /api/admins", error, "บันทึก admin ไม่สำเร็จ", 500);
     }
   }
 
@@ -64,8 +63,7 @@ class AdminsRoute {
         return Response.json({ message: error.message }, { status: 400 });
       }
 
-      console.error("DELETE /api/admins", error);
-      return Response.json({ message: "ลบ admin ไม่สำเร็จ" }, { status: 500 });
+      return errorResponse("DELETE /api/admins", error, "ลบ admin ไม่สำเร็จ", 500);
     }
   }
 }

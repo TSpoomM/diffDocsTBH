@@ -3,6 +3,7 @@ import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import { SiHeadingAnalyzerService } from "./siHeadingAnalyzer.service";
 import siXn214 from "./__fixtures__/si-xn214.json";
 import siTyn088 from "./__fixtures__/si-tyn088.json";
+import siYy156 from "./__fixtures__/si-yy156.json";
 
 const analyze = (json: unknown) => new SiHeadingAnalyzerService().analyze(structuredClone(json) as OcrPageModel[]);
 
@@ -35,6 +36,19 @@ describe("reading a sample SI for a new customer", () => {
     expect(analysis.suggestedChecks).toEqual(expect.arrayContaining(["consignee", "notify", "vessel", "onboardNotation", "marks", "description"]));
     expect(analysis.suggestedKeywords).toEqual(["SHANGHAI CMI RUBBER"]);
     expect(analyze(siTyn088).suggestedKeywords).toEqual(["JIANGSU HANKOOK TIRE", "HANKOOK TIRE SINGAPORE"]);
+  });
+
+  it("says where each heading and its value are, so they can be shown on the SI", () => {
+    const findings = new SiHeadingAnalyzerService().analyze(structuredClone(siYy156) as OcrPageModel[]).findings;
+    const loading = findings.find(finding => finding.checkId === "loading")!;
+    expect(loading.headingRects?.length).toBeGreaterThan(0);
+    expect(loading.valueRects?.length).toBeGreaterThan(0);
+    // The heading sits left of its value on the same line.
+    expect(loading.headingRects![0].rect.x).toBeLessThan(loading.valueRects![0].rect.x);
+    // The shipper is the letterhead image: its area is given instead of a heading.
+    expect(findings.find(finding => finding.checkId === "shipper")?.valueRects).toHaveLength(1);
+    // Goods columns are outlined as a whole.
+    expect(findings.find(finding => finding.checkId === "description")?.valueRects?.length).toBeGreaterThan(0);
   });
 
   it("keeps a company name and drops its legal suffix and address", () => {

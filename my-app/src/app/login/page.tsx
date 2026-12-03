@@ -4,7 +4,8 @@ import Image from "next/image";
 import { Eye, EyeOff } from "lucide-react";
 import { Component, type FormEvent } from "react";
 
-import { Alert, Button, Card, Input } from "@/components/ui";
+import { Button, Card, Input, Toast } from "@/components/ui";
+import { ApiError } from "@/core/services/client/http.service";
 import { basePathService } from "@/core/services/client/basePath.service";
 import { loginApiService } from "@/core/services/client/login-api.service";
 
@@ -13,7 +14,6 @@ type LoginPageState = {
   password: string;
   showPassword: boolean;
   isSubmitting: boolean;
-  error: string;
 };
 
 export default class LoginPage extends Component<object, LoginPageState> {
@@ -22,7 +22,6 @@ export default class LoginPage extends Component<object, LoginPageState> {
     password: "",
     showPassword: false,
     isSubmitting: false,
-    error: "",
   };
 
   private handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -32,23 +31,23 @@ export default class LoginPage extends Component<object, LoginPageState> {
     if (isSubmitting) return;
 
     if (!userInv.trim() || !password) {
-      this.setState({ error: "กรุณากรอกชื่อผู้ใช้และรหัสผ่าน" });
+      Toast.warning("กรุณากรอกชื่อผู้ใช้และรหัสผ่าน", { description: !userInv.trim() ? "ยังไม่ได้กรอกชื่อผู้ใช้" : "ยังไม่ได้กรอกรหัสผ่าน" });
 
       return;
     }
 
-    this.setState({ isSubmitting: true, error: "" });
+    this.setState({ isSubmitting: true });
     try {
       await loginApiService.login(userInv.trim(), password);
       window.location.assign(basePathService.withBasePath("/"));
     } catch (cause) {
-      this.setState({
-        error:
-          cause instanceof Error
-            ? cause.message
-            : "เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่",
-        isSubmitting: false,
-      });
+      this.setState({ isSubmitting: false });
+      // Here 401 means the username or password is wrong, not an expired session.
+      if (cause instanceof ApiError && cause.status === 401) {
+        Toast.danger("เข้าสู่ระบบไม่สำเร็จ", { description: `${cause.message} · ตรวจตัวพิมพ์และภาษาของแป้นพิมพ์ แล้วลองใหม่`, timeout: 10000 });
+      } else {
+        Toast.error(cause, "เข้าสู่ระบบไม่สำเร็จ");
+      }
     }
   };
 
@@ -57,7 +56,7 @@ export default class LoginPage extends Component<object, LoginPageState> {
   };
 
   render() {
-    const { userInv, password, showPassword, isSubmitting, error } = this.state;
+    const { userInv, password, showPassword, isSubmitting } = this.state;
 
     return (
       <main className="relative grid min-h-screen w-full place-items-center overflow-hidden bg-background px-[14px] py-[40px]">
@@ -110,15 +109,6 @@ export default class LoginPage extends Component<object, LoginPageState> {
             </p>
           </div>
 
-          {error && (
-            <Alert
-              className="!rounded-full !border-danger !bg-danger-soft !py-[10px] text-center !text-[16px] font-semibold !text-danger"
-              status="danger"
-            >
-              {error}
-            </Alert>
-          )}
-
           <Input
             isRequired
             inputClassName="!text-[20px] !text-field-foreground placeholder:!text-field-placeholder"
@@ -133,7 +123,7 @@ export default class LoginPage extends Component<object, LoginPageState> {
               className:
                 "!h-[54px] !min-h-[54px] !rounded-[8px] !border !border-field-border !bg-surface !px-[16px] focus-within:!border-accent focus-within:ring-4 focus-within:ring-accent/15",
             }}
-            onChange={(userInv) => this.setState({ userInv, error: "" })}
+            onChange={(userInv) => this.setState({ userInv })}
           />
 
           <Input
@@ -171,7 +161,7 @@ export default class LoginPage extends Component<object, LoginPageState> {
               className:
                 "!h-[54px] !min-h-[54px] !rounded-[8px] !border !border-field-border !bg-surface !px-[16px] focus-within:!border-accent focus-within:ring-4 focus-within:ring-accent/15",
             }}
-            onChange={(password) => this.setState({ password, error: "" })}
+            onChange={(password) => this.setState({ password })}
           />
 
           <Button

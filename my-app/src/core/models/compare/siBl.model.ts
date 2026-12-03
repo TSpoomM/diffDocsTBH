@@ -23,8 +23,24 @@ export type SiBlCheck = {
   /** Page of each rect when evidence spans pages; defaults to siPage / blPage. */
   siRectPages?: number[];
   blRectPages?: number[];
+  /**
+   * The whole value on each side (e.g. the full consignee box) when siRects / blRects mark only
+   * the differing words inside it, so the viewer can show what was compared as well as what differs.
+   */
+  siFieldRects?: PageRect[];
+  blFieldRects?: PageRect[];
+  siFieldRectPages?: number[];
+  blFieldRectPages?: number[];
+  /** Where each document's heading for this value is (SHIPPER on the SI, "(2) Shipper / Exporter" on the BL). */
+  siHeadingRects?: PageRect[];
+  blHeadingRects?: PageRect[];
+  siHeadingRectPages?: number[];
+  blHeadingRectPages?: number[];
   diff?: SiBlDiffPart[];
   note?: string;
+  /** The customer has a person decide this check ("ตรวจด้วยคน"); `reviewed` is that person's tick on the results page. */
+  manual?: boolean;
+  reviewed?: boolean;
 };
 
 /** A heading the reader found in a document, the text it read under it, and the field it stands for (null = not compared). */

@@ -3,7 +3,7 @@
 import { Component, createRef } from "react";
 import { CloudUpload, FileText } from "lucide-react";
 
-import { Button, FileInput } from "@/components/ui";
+import { Button, FileInput, Toast } from "@/components/ui";
 import type { FilePickerProps, FilePickerState } from "@/core/models/compare/filePicker.model";
 import { PdfFileSelectionService } from "@/core/services/compare/pdfFileSelection.service";
 
@@ -12,7 +12,7 @@ export class FilePicker extends Component<FilePickerProps, FilePickerState> {
   private readonly fileSelection = new PdfFileSelectionService();
   private dragDepth = 0;
 
-  state: FilePickerState = { dragging: false, error: "" };
+  state: FilePickerState = { dragging: false };
 
   private chooseFile = () => {
     const input = this.inputRef.current;
@@ -24,10 +24,9 @@ export class FilePicker extends Component<FilePickerProps, FilePickerState> {
   private acceptFile = (file: File | null) => {
     if (!file) return;
     if (!this.fileSelection.isPdf(file)) {
-      this.setState({ error: "กรุณาเลือกไฟล์ PDF" });
+      Toast.warning("ไฟล์นี้ไม่ใช่ PDF", { description: `“${file.name}” · ระบบรับเฉพาะไฟล์ .pdf กรุณาเลือกใหม่`, timeout: 8000 });
       return;
     }
-    this.setState({ error: "" });
     this.props.onChange(file);
   };
 
@@ -58,7 +57,7 @@ export class FilePicker extends Component<FilePickerProps, FilePickerState> {
 
   render() {
     const { label, file, disabled } = this.props;
-    const { dragging, error } = this.state;
+    const { dragging } = this.state;
 
     return <section className="min-w-0 flex-1" aria-label={label}>
       <h2 className="mb-2 text-sm font-semibold text-foreground">{label}</h2>
@@ -81,7 +80,6 @@ export class FilePicker extends Component<FilePickerProps, FilePickerState> {
           <span className="text-xs opacity-75">{file ? "คลิกเพื่อเปลี่ยนไฟล์ PDF" : "PDF"}</span>
         </Button>
       </div>
-      {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
     </section>;
   }
 }

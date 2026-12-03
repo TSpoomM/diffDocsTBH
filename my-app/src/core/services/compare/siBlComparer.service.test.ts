@@ -27,6 +27,7 @@ describe("SI to BL comparison (BL is the reference)", () => {
       vessel: "matched", discharge: "matched", delivery: "matched", freight: "matched", onboard: "review",
       originals: "matched", booking: "matched", packages: "matched", gross: "matched", net: "matched",
       onboardNotation: "matched", marks: "review", description: "matched",
+      vesselConsistency: "matched", containerNumbers: "matched", containerTotals: "matched",
     });
   });
 

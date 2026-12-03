@@ -6,7 +6,8 @@ export class SiBlReportService {
     const lines = ["# SI → BL comparison", "", `- SI: ${names.main}`, `- BL: ${names.other}`,
       ...(result.profile ? [`- Customer check list: ${result.profile.name} (${result.profile.source})`] : []), ""];
     for (const check of result.checks) {
-      lines.push(`- **${check.label} — ${check.status}**: SI "${check.expected}" (p. ${check.siPage})` +
+      const tick = check.manual ? (check.reviewed ? " [x] ตรวจแล้ว" : " [ ] ยังไม่ได้ตรวจ") : "";
+      lines.push(`- **${check.label} — ${check.status}**${tick}: SI "${check.expected}" (p. ${check.siPage})` +
         (check.actual ? `; BL "${check.actual}"` : "") +
         (check.blPage ? ` (p. ${check.blPage})` : "") +
         (check.note ? `; ${check.note}` : ""));

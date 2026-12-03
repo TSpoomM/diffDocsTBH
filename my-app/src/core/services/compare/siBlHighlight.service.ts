@@ -4,6 +4,18 @@ import type { SiBlCheck, SiBlStatus, SiSection } from "@/core/models/compare/siB
 
 /** Maps comparison evidence to overlays for one PDF without changing the checks. */
 export class SiBlHighlightService {
+  /**
+   * One colour per check, the same on SI and BL. Red, amber and green are left out: those mean
+   * "wrong", "missing" and "matched" in the badges and the list.
+   */
+  static readonly PALETTE = ["#2563eb", "#9333ea", "#0d9488", "#db2777", "#0891b2", "#4f46e5", "#c026d3", "#65a30d",
+    "#7c3aed", "#0284c7", "#a16207", "#be185d", "#0f766e", "#6d28d9", "#475569", "#1d4ed8"];
+
+  /** The colour of the check at `index` in the result. */
+  static colorOf(index: number): string {
+    return SiBlHighlightService.PALETTE[index % SiBlHighlightService.PALETTE.length];
+  }
+
   private static gap(aStart: number, aEnd: number, bStart: number, bEnd: number): number {
     return Math.max(0, aStart - bEnd, bStart - aEnd);
   }
@@ -29,7 +41,8 @@ export class SiBlHighlightService {
       height: Math.max(a.y + a.height, b.y + b.height) - y };
   }
 
-  private static mergeAdjacent(rects: PageRect[]): PageRect[] {
+  /** Neighbouring word boxes as one box per line or paragraph. */
+  static mergeAdjacent(rects: PageRect[]): PageRect[] {
     const merged: PageRect[] = [];
     for (const rect of rects) {
       let current = rect;
@@ -70,25 +83,29 @@ export class SiBlHighlightService {
    * (e.g. for a conflict, the SI words absent from the BL and the BL words absent from the SI).
    */
   forSide(checks: SiBlCheck[], side: PdfSide): PdfHighlight[] {
-    return checks.flatMap(check => {
-      const rects = side === "SI" ? check.siRects : check.blRects;
-      const rectPages = side === "SI" ? check.siRectPages : check.blRectPages;
+    return checks.flatMap((check, checkIndex) => {
       const fallbackPage = side === "SI" ? check.siPage : check.blPage;
-      if (!rects?.length) return [];
-      const byPage = new Map<number, PageRect[]>();
-      rects.forEach((rect, index) => {
-        const page = rectPages?.[index] ?? fallbackPage;
-        if (page !== null) byPage.set(page, [...(byPage.get(page) ?? []), rect]);
-      });
-      let index = 0;
-      return [...byPage].flatMap(([page, pageRects]) => SiBlHighlightService.mergeAdjacent(pageRects).map(rect => ({
-        id: `${check.id}-${side.toLowerCase()}-${index++}`,
-        checkId: check.id,
-        label: check.label,
-        page,
-        status: check.status,
-        rect,
-      })));
+      const color = SiBlHighlightService.colorOf(checkIndex);
+      const draw = (rects: PageRect[] | undefined, rectPages: number[] | undefined, kind?: "field" | "heading"): PdfHighlight[] => {
+        if (!rects?.length) return [];
+        const byPage = new Map<number, PageRect[]>();
+        rects.forEach((rect, index) => {
+          const page = rectPages?.[index] ?? fallbackPage;
+          if (page !== null) byPage.set(page, [...(byPage.get(page) ?? []), rect]);
+        });
+        let index = 0;
+        const prefix = `${check.id}-${side.toLowerCase()}${kind ? `-${kind}` : ""}`;
+        return [...byPage].flatMap(([page, pageRects]) => SiBlHighlightService.mergeAdjacent(pageRects).map(rect => ({
+          id: `${prefix}-${index++}`, checkId: check.id, label: check.label, page, status: check.status, rect, color,
+          ...(kind ? { kind } : {}),
+        })));
+      };
+      // The heading, the whole value (outline), then the words to look at inside it.
+      return side === "SI" ?
+        [...draw(check.siHeadingRects, check.siHeadingRectPages, "heading"),
+          ...draw(check.siFieldRects, check.siFieldRectPages, "field"), ...draw(check.siRects, check.siRectPages)] :
+        [...draw(check.blHeadingRects, check.blHeadingRectPages, "heading"),
+          ...draw(check.blFieldRects, check.blFieldRectPages, "field"), ...draw(check.blRects, check.blRectPages)];
     });
   }
 }

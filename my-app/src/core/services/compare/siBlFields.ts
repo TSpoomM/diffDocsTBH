@@ -1,3 +1,4 @@
+import type { CheckMethod, HeadingRule } from "@/core/models/compare/customerProfile.model";
 import type { BlFormTemplate, SiBlFieldDef } from "@/core/models/compare/siBlField.model";
 
 /**
@@ -7,7 +8,7 @@ import type { BlFormTemplate, SiBlFieldDef } from "@/core/models/compare/siBlFie
 export const COMPANY_SHIPPER = "TECK BEE HANG CO.,LTD. 157 NIPHAT UTHIT 2 ROAD, HATYAI, SONGKHLA 90110, THAILAND";
 
 /** "160 SHRINKWRAPPED UNITS", "160 PALLETS", "80 METAL BOXES": a count followed by a kind of package. */
-const PACKAGES = /\b(\d[\d,]*\s+(?:(?!(?:KGS?|MTS?|CBM|LBS?|TONS?)\b)[A-Z-]+\s+)?(?:PALLETS?|SHRINK\s*-?\s*WRAP\w*|BALES?|BOX(?:ES)?|CARTONS?|BAGS?|CRATES?|BUNDLES?|PACKAGES?|PKGS?|CASES?|DRUMS?|ROLLS?|PIECES?|PCS|IBCS?|UNITS?))\b/i;
+export const PACKAGES = /\b(\d[\d,]*\s+(?:(?!(?:KGS?|MTS?|CBM|LBS?|TONS?)\b)[A-Z-]+\s+)?(?:PALLETS?|SHRINK\s*-?\s*WRAP\w*|BALES?|BOX(?:ES)?|CARTONS?|BAGS?|CRATES?|BUNDLES?|PACKAGES?|PKGS?|CASES?|DRUMS?|ROLLS?|PIECES?|PCS|IBCS?|UNITS?))\b/i;
 
 /**
  * Field dictionary: the headings each field may appear under in an SI and in
@@ -69,8 +70,11 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
 /** Every check a customer profile can switch on, in the order results are shown. */
 export const SI_BL_CHECK_OPTIONS: { id: string; label: string }[] = [
   ...SI_BL_FIELDS.map(field => ({ id: field.id, label: field.label })),
-  { id: "onboardNotation", label: "Shipped on board notation (vessel / port)" },
-  { id: "blankFields", label: "Goods headings left without a value (e.g. PRODUCTION DATE:)" },
+  { id: "onboardNotation", label: "SHIPPED ON BOARD BY (เรือ) AT (ท่า)" },
+  { id: "blankFields", label: "หัวข้อในช่องสินค้าที่ไม่มีข้อมูล (เช่น PRODUCTION DATE: ว่าง)" },
+  { id: "vesselConsistency", label: "ชื่อเรือใน BL เหมือนกันทุกจุด" },
+  { id: "containerNumbers", label: "เลขตู้ถูกต้อง (เช็กหลักสุดท้ายของเลขตู้)" },
+  { id: "containerTotals", label: "น้ำหนัก/จำนวนแต่ละตู้ รวมแล้วเท่ากับยอดรวม" },
   { id: "marks", label: "Marks & numbers" },
   { id: "description", label: "Description of goods" },
 ];
@@ -117,3 +121,44 @@ export const BL_GOODS_HEADINGS = ["DESCRIPTION OF GOODS", "MARKS", "CNTR NOS", "
 
 /** SI goods lines that are internal to the SI and never printed on a BL. */
 export const SI_GOODS_IGNORED_LINES = [/^TOTAL\s*:\s*[\d,.]+\s*BALES?$/i, /^[.\-=_\s]*$/];
+
+/** A way to run one check, in the words of someone who reads SI and BL, not code. */
+export type MethodOption<M extends string = CheckMethod> = { method: M; label: string; description: string };
+
+/** What "auto" means for each kind of check. */
+const AUTO_OPTIONS: Record<string, Omit<MethodOption, "method">> = {
+  text: { label: "ตรงกัน", description: "ไม่สนเว้นวรรค จุด คอมม่า เช่น CAT LAI = CATLAI" },
+  vessel: { label: "ชื่อเรือและ voyage ตรงกัน", description: "EVER OATH V.0576-105N = EVER OATH 0576-105N" },
+  date: { label: "เป็นวันเดียวกัน", description: "03 SEP 2026 = 03.09.2026" },
+  number: { label: "ตัวเลขเท่ากัน", description: "203360 = 203,360.000" },
+  count: { label: "จำนวนเท่ากัน", description: "THREE = 3" },
+  choice: { label: "PREPAID / COLLECT ตรงกัน", description: "ดูแค่ว่าเป็น PREPAID หรือ COLLECT" },
+  goods: { label: "ตรงกันทีละบรรทัด", description: "ไม่สนเว้นวรรค จุด คอมม่า และบรรทัดที่ย้ายไปหน้าแนบ" },
+  other: { label: "ให้ระบบตรวจ", description: "ตรวจจาก BL ให้อัตโนมัติ" },
+};
+
+const OTHER_OPTIONS: Record<Exclude<CheckMethod, "auto">, Omit<MethodOption, "method">> = {
+  exact: { label: "ต้องพิมพ์เหมือนกันทุกตัว", description: "จุด คอมม่า เว้นวรรคต้องเหมือน SI แต่ขึ้นบรรทัดใหม่ตรงไหนก็ได้" },
+  numberExact: { label: "ตัวเลขต้องพิมพ์เหมือนกัน", description: "203,360.000 เท่านั้น ถ้าเขียน 203360 ถือว่าผิด" },
+  present: { label: "แค่มีอยู่ใน BL ก็พอ", description: "อยู่ช่องไหนก็ได้ เช่น PREPAID ใน OCEAN FREIGHT PREPAID" },
+  manual: { label: "ให้คนดูเอง", description: "ระบบชี้ตำแหน่งให้ คนเป็นคนตัดสิน และติ๊ก “ตรวจแล้ว”" },
+};
+
+/** The ways one check can be run, the default ("auto") first. */
+export function checkMethods(checkId: string): MethodOption[] {
+  const field = SI_BL_FIELDS.find(candidate => candidate.id === checkId);
+  const goods = checkId === "marks" || checkId === "description";
+  const kind = field?.kind ?? (goods ? "goods" : "other");
+  const extra: Exclude<CheckMethod, "auto">[] =
+    kind === "text" || kind === "vessel" ? ["exact", "present"] :
+    kind === "date" || kind === "goods" ? ["exact"] :
+    kind === "number" ? ["numberExact"] :
+    kind === "count" || kind === "choice" ? ["present"] : [];
+  return [{ method: "auto", ...AUTO_OPTIONS[kind] }, ...[...extra, "manual" as const].map(method => ({ method, ...OTHER_OPTIONS[method] }))];
+}
+
+/** Ways to check an SI heading the system has no BL field for. */
+export const HEADING_RULE_METHODS: MethodOption<HeadingRule["method"]>[] = [
+  { method: "present", label: "ค่านี้ต้องมีอยู่ใน BL", description: "อยู่ช่องไหนก็ได้" },
+  { method: "manual", ...OTHER_OPTIONS.manual },
+];

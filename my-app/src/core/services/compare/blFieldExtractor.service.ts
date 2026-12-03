@@ -2,6 +2,7 @@ import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import type { DetectedHeading } from "@/core/models/compare/siBl.model";
 import type { BlFieldValue, BlFormTemplate, BoxRect, Located, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
 import { DocLayoutService } from "./docLayout.service";
+import { PhrasePattern } from "./phrasePattern";
 import { BL_FORM_TEMPLATES, BL_GOODS_HEADINGS, BL_NOT_HEADINGS, BL_OTHER_HEADINGS, SHIPPED_ON_BOARD, SI_BL_FIELDS } from "./siBlFields";
 import { SiBlValueService } from "./siBlValue.service";
 
@@ -147,14 +148,19 @@ export class BlFieldExtractorService {
         return [];
       }
       const run = DocLayoutService.joinRuns(DocLayoutService.readingOrder(content).map(segment => segment.run));
-      return [{ run, page: label.page, located: DocLayoutService.locateAll(run) }];
+      return [{ run, page: label.page, located: DocLayoutService.locateAll(run), heading: DocLayoutService.locateAll(label.run) }];
     });
     return { values, emptyBox };
   }
 
   private fromPatterns(doc: BlDocument, field: SiBlFieldDef): BlFieldValue[] {
+    return this.patternValues(doc, field.bl.patterns ?? []);
+  }
+
+  /** Every place a pattern matches, in lines and paragraphs; the first capture group is the value. */
+  patternValues(doc: BlDocument, patterns: RegExp[]): BlFieldValue[] {
     const runs = [...doc.segments.map(segment => segment.run), ...BlFieldExtractorService.searchRuns(doc)];
-    return (field.bl.patterns ?? []).flatMap(pattern => runs.flatMap(run => {
+    return patterns.flatMap(pattern => runs.flatMap(run => {
       const match = run.text.match(pattern);
       if (!match || match.index === undefined) return [];
       const captured = match[1] ?? match[0];
@@ -196,20 +202,33 @@ export class BlFieldExtractorService {
    * Where `phrase` appears on the BL as consecutive words, within one line or one paragraph
    * (so a phrase wrapped over two lines is still found). Spacing and number format are ignored.
    */
+  /** Required wording with slots ("{เลข} DAYS FREE…"): where it is, and what the BL has in each slot. */
+  findPattern(doc: BlDocument, phrase: string): { value: BlFieldValue; values: string[] } | null {
+    const found = PhrasePattern.find([...doc.segments.map(segment => segment.run), ...BlFieldExtractorService.searchRuns(doc)], phrase);
+    if (!found) return null;
+    const located = DocLayoutService.locate(found.run, found.from, found.to);
+    return { value: { run: DocLayoutService.slice(found.run, found.from, found.to), page: located[0]?.page ?? 1, located }, values: found.values };
+  }
+
   findPhrase(doc: BlDocument, phrase: string): BlFieldValue | null {
     return BlFieldExtractorService.findPhraseIn([...doc.segments.map(segment => segment.run), ...BlFieldExtractorService.searchRuns(doc)], phrase);
   }
 
-  /** The first of `runs` holding `phrase` as consecutive words, and where in it. */
-  static findPhraseIn(runs: TextRun[], phrase: string): BlFieldValue | null {
+  /**
+   * The first of `runs` holding `phrase` as consecutive words, and where in it. With `wholeWords`
+   * the match grows to the printed words around it ("KG" -> "KG."), for exact comparison.
+   */
+  static findPhraseIn(runs: TextRun[], phrase: string, wholeWords = false): BlFieldValue | null {
     const wanted = SiBlValueService.tokens(phrase).map(token => token.key);
     if (!wanted.length) return null;
     for (const run of runs) {
       const tokens = SiBlValueService.tokens(run.text);
       for (let start = 0; start + wanted.length <= tokens.length; start++) {
         if (wanted.every((key, offset) => tokens[start + offset].key === key)) {
-          const from = tokens[start].start;
-          const to = tokens[start + wanted.length - 1].end;
+          let from = tokens[start].start;
+          let to = tokens[start + wanted.length - 1].end;
+          while (wholeWords && from > 0 && !/\s/.test(run.text[from - 1])) from--;
+          while (wholeWords && to < run.text.length && !/\s/.test(run.text[to])) to++;
           const located = DocLayoutService.locate(run, from, to);
           return { run: DocLayoutService.slice(run, from, to), page: located[0]?.page ?? 1, located };
         }

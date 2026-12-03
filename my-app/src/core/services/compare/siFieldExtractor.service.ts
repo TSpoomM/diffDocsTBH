@@ -1,5 +1,5 @@
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
-import type { FieldValue, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
+import type { FieldValue, Located, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
 import { DocLayoutService } from "./docLayout.service";
 import { SI_BL_FIELDS, SI_GOODS_IGNORED_LINES } from "./siBlFields";
 import { SiSectionService } from "./siSection.service";
@@ -58,6 +58,14 @@ export class SiFieldExtractorService {
   }
 
   private valueAt(doc: SiDocument, label: Segment, alias: string): FieldValue | null {
+    const value = this.contentAt(doc, label, alias);
+    if (!value) return null;
+    const start = SiFieldExtractorService.inlineStart(label.text, alias);
+    const title = start < label.text.length ? DocLayoutService.slice(label.run, 0, start) : label.run;
+    return { ...value, heading: DocLayoutService.locateAll(title) };
+  }
+
+  private contentAt(doc: SiDocument, label: Segment, alias: string): FieldValue | null {
     const start = SiFieldExtractorService.inlineStart(label.text, alias);
     if (start < label.text.length) {
       const run = DocLayoutService.slice(label.run, start, label.text.length);
@@ -119,8 +127,21 @@ export class SiFieldExtractorService {
     }
     const other = SI_BL_FIELDS.find(candidate => candidate.id === field.si.sameAs);
     const borrowed = other ? this.field(doc, other) : null;
-    if (borrowed) return borrowed;
-    return field.si.defaultValue ? { run: { text: field.si.defaultValue, spans: [] }, page: 1, located: [] } : null;
+    // The heading stays with the field it belongs to (PORT OF LOADING is not "place of receipt").
+    if (borrowed) return { ...borrowed, heading: undefined };
+    return field.si.defaultValue ? { run: { text: field.si.defaultValue, spans: [] }, page: 1, located: SiFieldExtractorService.letterhead(doc) } : null;
+  }
+
+  /**
+   * Where the company letterhead sits: the top left of page 1, above the first line of text there.
+   * It is an image (no text to locate), but it is what the shipper default stands for, so the
+   * viewer can point at it instead of nothing.
+   */
+  private static letterhead(doc: SiDocument): Located[] {
+    const firstLeft = doc.segments.filter(segment => segment.page === 1 && segment.x < 0.5)
+      .reduce((top, segment) => Math.min(top, segment.y), 1);
+    const bottom = Math.min(firstLeft, 0.3) - 0.01;
+    return bottom > 0.05 ? [{ page: 1, rect: { x: 0.02, y: 0.005, width: 0.48, height: bottom - 0.005 } }] : [];
   }
 
   /** The MARKS and DESCRIPTION columns of the SI goods table, as text to diff against the BL. */

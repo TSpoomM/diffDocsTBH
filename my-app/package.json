@@ -11,6 +11,8 @@
 		"lint:fix": "eslint src --fix",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
+		"migrate": "node scripts/migrations/migrate.mjs --apply",
+		"migrate:check": "node scripts/migrations/migrate.mjs",
 		"migrate:login-rate-limit": "node scripts/migrations/login-rate-limit.mjs --apply",
 		"migrate:customer-check-profile": "node scripts/migrations/customer-check-profile.mjs --apply",
 		"postinstall": "node scripts/copy-ocr-assets.mjs"

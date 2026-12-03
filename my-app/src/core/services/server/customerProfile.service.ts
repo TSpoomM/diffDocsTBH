@@ -1,5 +1,6 @@
 import { UserFacingError } from "@/core/errors/userFacingError";
 import { customerProfileRepository, DuplicateCustomerProfileError } from "@/core/repositories/customerProfile.repository";
+import { customerProfileLogRepository } from "@/core/repositories/customerProfileLog.repository";
 import { CustomerProfileRules, InvalidCustomerProfileError } from "@/core/services/compare/customerProfile.rules";
 
 export class CustomerProfileNotFoundError extends UserFacingError {
@@ -23,6 +24,15 @@ export class CustomerProfileService {
       if (error instanceof DuplicateCustomerProfileError) throw new InvalidCustomerProfileError(`มีลูกค้าชื่อ "${input.name}" อยู่แล้ว`);
       throw error;
     }
+  }
+
+  /** Newest first: one customer's history (`rawProfileId`), or every customer's including deleted ones. */
+  history(rawProfileId: string | null, rawLimit: string | null) {
+    const profileId = rawProfileId === null || rawProfileId === "" ? null : Number(rawProfileId);
+    if (profileId !== null && (!Number.isInteger(profileId) || profileId <= 0)) throw new InvalidCustomerProfileError("รหัสลูกค้าไม่ถูกต้อง");
+    const value = Number(rawLimit ?? 200);
+    const limit = Number.isFinite(value) ? Math.min(Math.max(Math.trunc(value), 1), 500) : 200;
+    return customerProfileLogRepository.find(profileId, limit);
   }
 
   async remove(payload: unknown, actorId: string) {

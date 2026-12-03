@@ -1,4 +1,5 @@
 import { actionLogService } from "@/core/services/server/actionLog.service";
+import { errorResponse } from "@/lib/server/apiError";
 import { adminAuthService } from "@/lib/server/adminAuth";
 
 export const runtime = "nodejs";
@@ -13,8 +14,7 @@ class ActionLogsRoute {
       const { searchParams } = new URL(request.url);
       return Response.json({ data: await actionLogService.getRecent(searchParams.get("limit")) });
     } catch (error) {
-      console.error("GET /api/action-logs", error);
-      return Response.json({ message: "โหลด Action Log ไม่สำเร็จ" }, { status: 500 });
+      return errorResponse("GET /api/action-logs", error, "โหลด Action Log ไม่สำเร็จ", 500);
     }
   }
 }
