@@ -269,8 +269,8 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
     const badged = new Set<string>();
     return <section className="flex min-w-0 flex-col gap-2" aria-label={`${title} PDF`}>
       <div role="toolbar" aria-label={`${title} เครื่องมือ PDF`}
-        className="flex flex-wrap items-center gap-1 rounded-xl border border-separator bg-surface px-2 py-1.5">
-        <span className="rounded-md bg-accent-soft px-2 py-0.5 text-xs font-bold text-accent">{this.props.badge ?? title}</span>
+        className="panel flex flex-wrap items-center gap-1 px-2 py-1.5">
+        <span className="rounded-md bg-surface-secondary px-2 py-0.5 text-xs font-semibold text-foreground ring-1 ring-separator">{this.props.badge ?? title}</span>
         <span className="min-w-0 max-w-[14rem] flex-1 truncate px-1 text-xs text-muted" title={file.name}>{file.name}</span>
         <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} หน้าก่อนหน้า`}
           isDisabled={page <= 1 || !totalPages} onPress={() => this.turnPage(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
@@ -305,7 +305,7 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
         </>}
       </div>
       <div ref={this.pageAreaRef}
-        className="relative h-[calc(100vh-15rem)] min-h-[28rem] min-w-0 overflow-auto rounded-xl border border-separator bg-surface-secondary p-3">
+        className="relative h-[calc(100vh-15rem)] min-h-[28rem] min-w-0 overflow-auto rounded-xl border border-separator bg-surface-tertiary/60 p-4">
         <div onClick={this.addNote} className={`relative mx-auto w-max ${adding ? "cursor-crosshair" : ""}`}>
           <canvas ref={this.canvasRef} aria-label={`${title} หน้า ${page}`} className="block rounded-sm bg-white shadow-md" />
           {shown.map(highlight => {

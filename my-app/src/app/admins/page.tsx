@@ -1,7 +1,8 @@
 "use client";
 
 import { Component, type FormEvent } from "react";
-import { Autocomplete, Button, Card, Modal, Select, Toast } from "@/components/ui";
+import { RefreshCw } from "lucide-react";
+import { Autocomplete, Button, Card, Chip, Modal, Select, Toast } from "@/components/ui";
 import { adminApiService } from "@/core/services/client/admin-api.service";
 import { sessionApiService } from "@/core/services/client/session-api.service";
 import type { AdminRole, AdminUser, EmployeeOption } from "@/core/models/admin";
@@ -82,14 +83,19 @@ export default class AdminsPage extends Component<object, AdminPageState> {
 
   render() {
     const { admins, employees, checkingAccess, isSuperAdmin, loading, saving, deletingId, deleteTarget, selectedFsId, role } = this.state;
-    if (checkingAccess) return <main className="mx-auto max-w-6xl p-6">กำลังตรวจสอบสิทธิ์...</main>;
-    if (!isSuperAdmin) return <main className="mx-auto max-w-6xl p-6">เฉพาะ Super Admin เท่านั้น</main>;
+    if (checkingAccess) return <main className="mx-auto max-w-5xl px-4 py-10 text-sm text-muted sm:px-6">กำลังตรวจสอบสิทธิ์...</main>;
+    if (!isSuperAdmin) return <main className="mx-auto max-w-5xl px-4 py-10 text-sm text-muted sm:px-6">เฉพาะ Super Admin เท่านั้น</main>;
 
     return (
-      <main className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-6">
-        <header className="flex items-center justify-between gap-4">
-          <h1 className="text-2xl font-bold">จัดการสิทธิ์ Admin</h1>
-          <Button type="button" onPress={() => void this.refresh()} isDisabled={loading} variant="outline">รีเฟรช</Button>
+      <main className="mx-auto grid w-full max-w-5xl gap-6 px-4 pb-12 pt-10 sm:px-6">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="page-title">จัดการสิทธิ์ Admin</h1>
+            <p className="page-subtitle">เพิ่มหรือลบผู้ที่แก้ไขรายการตรวจและสิทธิ์ของระบบได้</p>
+          </div>
+          <Button type="button" size="sm" onPress={() => void this.refresh()} isDisabled={loading} variant="outline">
+            <RefreshCw size={14} aria-hidden="true" className={loading ? "animate-spin" : ""} /> รีเฟรช
+          </Button>
         </header>
 
         <Card>
@@ -115,14 +121,16 @@ export default class AdminsPage extends Component<object, AdminPageState> {
           </form>
         </Card>
 
-        <Card className="overflow-x-auto" contentClassName="!p-0">
+        <Card className="overflow-x-auto !p-0" contentClassName="!p-0">
           <table className="w-full text-left text-sm">
-            <thead className="bg-surface-secondary"><tr><th className="p-4">พนักงาน</th><th className="p-4">รหัส</th><th className="p-4">สิทธิ์</th><th className="p-4">วันที่เพิ่ม</th><th className="p-4">จัดการ</th></tr></thead>
+            <thead className="border-b border-separator bg-surface-secondary/60 text-xs font-medium text-muted"><tr><th className="px-4 py-2.5 font-medium">พนักงาน</th><th className="px-4 py-2.5 font-medium">รหัส</th><th className="px-4 py-2.5 font-medium">สิทธิ์</th><th className="px-4 py-2.5 font-medium">วันที่เพิ่ม</th><th className="px-4 py-2.5"><span className="sr-only">จัดการ</span></th></tr></thead>
             <tbody>
-              {loading ? <tr><td className="p-4" colSpan={5}>กำลังโหลด...</td></tr> : admins.length === 0 ? <tr><td className="p-4" colSpan={5}>ไม่พบรายชื่อ admin</td></tr> : admins.map((admin) => (
-                <tr key={admin.idUser} className="border-t border-separator">
-                  <td className="p-4">{admin.name}</td><td className="p-4">{admin.fsId}</td><td className="p-4">{admin.role}</td><td className="p-4">{admin.createdDate || "-"}</td>
-                  <td className="p-4"><Button type="button" isDisabled={deletingId !== null} onPress={() => this.setState({ deleteTarget: admin })} variant="danger">{deletingId === admin.idUser ? "กำลังลบ..." : "ลบ"}</Button></td>
+              {loading ? <tr><td className="px-4 py-8 text-center text-muted" colSpan={5}>กำลังโหลด...</td></tr> : admins.length === 0 ? <tr><td className="px-4 py-8 text-center text-muted" colSpan={5}>ไม่พบรายชื่อ admin</td></tr> : admins.map((admin) => (
+                <tr key={admin.idUser} className="border-t border-separator transition-colors first:border-t-0 hover:bg-surface-secondary/50">
+                  <td className="px-4 py-3 font-medium">{admin.name}</td><td className="px-4 py-3 font-mono text-xs text-muted">{admin.fsId}</td>
+                  <td className="px-4 py-3"><Chip variant="soft" color={admin.role === "super_admin" ? "accent" : "default"}>{admin.role}</Chip></td>
+                  <td className="px-4 py-3 tabular-nums text-muted">{admin.createdDate || "-"}</td>
+                  <td className="px-4 py-3 text-right"><Button type="button" size="sm" isDisabled={deletingId !== null} onPress={() => this.setState({ deleteTarget: admin })} variant="danger-soft">{deletingId === admin.idUser ? "กำลังลบ..." : "ลบ"}</Button></td>
                 </tr>
               ))}
             </tbody>

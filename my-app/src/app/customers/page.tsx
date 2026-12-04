@@ -441,7 +441,7 @@ export default class CustomersPage extends Component<object, CustomersPageState>
       <form onSubmit={this.submit} className="grid gap-5">
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">{id ? `แก้ไข: ${draft.name}` : "เพิ่มลูกค้า"}</h2>
+            <h2 className="text-base font-semibold tracking-tight">{id ? `แก้ไข: ${draft.name}` : "เพิ่มลูกค้า"}</h2>
             {id && <Button type="button" size="sm" variant="ghost" onPress={() => void this.openHistory(id)}>
               <History size={16} aria-hidden="true" /> ประวัติการแก้ไข
             </Button>}
@@ -460,8 +460,8 @@ export default class CustomersPage extends Component<object, CustomersPageState>
         <Input isRequired isDisabled={disabled} label="3. ชื่อลูกค้า" value={draft.name}
           onChange={(name: string) => this.updateDraft({ name })} placeholder="เช่น YY - HAOHUA (VIETNAM)" />
         {this.renderMore(draft, disabled)}
-        {isAdmin ? <div className="flex flex-wrap justify-between gap-2">
-          {draft.id ? <Button type="button" variant="danger" isDisabled={saving} onPress={() => this.setState({ confirmDelete: true })}>ลบ</Button> : <span />}
+        {isAdmin ? <div className="-mx-1 flex flex-wrap justify-between gap-2 border-t border-separator px-1 pt-4">
+          {draft.id ? <Button type="button" variant="danger-soft" isDisabled={saving} onPress={() => this.setState({ confirmDelete: true })}>ลบ</Button> : <span />}
           <Button type="submit" variant="primary" isDisabled={saving || !draft.name.trim() || !draft.checks.length}>
             {saving ? "กำลังบันทึก..." : "บันทึก"}
           </Button>
@@ -473,36 +473,42 @@ export default class CustomersPage extends Component<object, CustomersPageState>
 
   render() {
     const { profiles, isAdmin, loading, deleting, confirmDelete, draft } = this.state;
-    return <main className="mx-auto grid w-full max-w-6xl gap-6 px-4 pb-12 pt-7 sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    return <main className="mx-auto grid w-full max-w-6xl gap-6 px-4 pb-12 pt-10 sm:px-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">รายการตรวจตามลูกค้า</h1>
-          <p className="text-sm text-muted">ตั้งค่าว่าลูกค้าแต่ละรายต้องตรวจอะไรใน BL ระบบจะใช้ค่านี้ในหน้าเปรียบเทียบ SI กับ BL</p>
+          <h1 className="page-title">รายการตรวจตามลูกค้า</h1>
+          <p className="page-subtitle">ตั้งค่าว่าลูกค้าแต่ละรายต้องตรวจอะไรใน BL ระบบจะใช้ค่านี้ในหน้าเปรียบเทียบ SI กับ BL</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" onPress={() => void this.openHistory(null)}>
-            <History size={16} aria-hidden="true" /> ประวัติทั้งหมด
+          <Button type="button" size="sm" variant="outline" onPress={() => void this.openHistory(null)}>
+            <History size={15} aria-hidden="true" /> ประวัติทั้งหมด
           </Button>
-          {isAdmin && <Button type="button" variant="primary" onPress={() => this.setState({ draft: emptyDraft(), siFile: null, analysis: null, lastChange: null })}>
-            <Plus size={16} aria-hidden="true" /> เพิ่มลูกค้า
+          {isAdmin && <Button type="button" size="sm" variant="primary" onPress={() => this.setState({ draft: emptyDraft(), siFile: null, analysis: null, lastChange: null })}>
+            <Plus size={15} aria-hidden="true" /> เพิ่มลูกค้า
           </Button>}
         </div>
       </header>
       <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <Card contentClassName="!p-0">
-          <ul className="divide-y divide-separator" aria-label="ลูกค้า">
-            {loading ? <li className="p-4 text-sm">กำลังโหลด...</li> : profiles.length === 0 ?
-              <li className="p-4 text-sm text-muted">ยังไม่มีรายการตรวจของลูกค้า</li> :
+        <Card contentClassName="!p-0" className="self-start overflow-hidden !gap-0 !p-0">
+          <p className="eyebrow border-b border-separator px-4 py-2.5">ลูกค้า · {profiles.length}</p>
+          <ul className="grid gap-0.5 p-1.5" aria-label="ลูกค้า">
+            {loading ? <li className="p-3 text-sm text-muted">กำลังโหลด...</li> : profiles.length === 0 ?
+              <li className="p-3 text-sm text-muted">ยังไม่มีรายการตรวจของลูกค้า</li> :
               profiles.map(profile => <li key={profile.id}>
                 <Button variant="ghost" fullWidth onPress={() => this.edit(profile)} aria-current={draft?.id === profile.id || undefined}
-                  className={`h-auto flex-col items-start justify-start gap-0.5 rounded-none p-4 text-left text-sm ${draft?.id === profile.id ? "bg-accent-soft" : ""}`}>
-                  <span className="block font-semibold">{profile.name}</span>
+                  className={`h-auto flex-col items-start justify-start gap-0.5 rounded-lg px-3 py-2.5 text-left text-sm ${draft?.id === profile.id ? "bg-default" : ""}`}>
+                  <span className="block font-medium">{profile.name}</span>
                   <span className="whitespace-normal text-xs font-normal text-muted">ตรวจ {profile.checks.length + profile.headingRules.length} หัวข้อ · ต้องมี {profile.requiredPhrases.length} ข้อความ · ห้ามมี {profile.forbiddenPhrases.length} ข้อความ{profile.checklist?.length ? ` · ให้คนเช็ก ${profile.checklist.length} ข้อ` : ""}</span>
                 </Button>
               </li>)}
           </ul>
         </Card>
-        {draft ? this.renderEditor(draft) : <p className="self-center text-center text-sm text-muted">เลือกลูกค้าทางซ้ายเพื่อดูรายการตรวจ</p>}
+        {draft ? this.renderEditor(draft) : <div className="grid min-h-64 place-items-center rounded-xl border border-dashed border-field-border text-center">
+          <div className="grid justify-items-center gap-2 p-6">
+            <ListChecks size={20} strokeWidth={1.75} aria-hidden="true" className="text-muted" />
+            <p className="text-sm text-muted">เลือกลูกค้าทางซ้ายเพื่อดูรายการตรวจ</p>
+          </div>
+        </div>}
       </div>
       <Modal isOpen={confirmDelete} isDismissable={!deleting} title="ยืนยันการลบ"
         onOpenChange={isOpen => { if (!isOpen && !deleting) this.setState({ confirmDelete: false }); }}

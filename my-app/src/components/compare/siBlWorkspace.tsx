@@ -112,7 +112,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     const text = side === "si" ? check.expected : check.actual;
     return <div className="grid gap-1">
       <p className="text-xs font-semibold text-muted">{title}</p>
-      <p className="break-words rounded-lg border border-separator bg-surface px-3 py-2 leading-relaxed">
+      <p className="break-words rounded-md bg-surface-secondary px-3 py-2 leading-relaxed">
         {parts?.length ? parts.map((part, index) => <span key={index}>
           {index > 0 && " "}
           {part.kind === "same" ? part.text : side === "si" ?
@@ -126,7 +126,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
   private renderDetail(check: SiBlCheck, index: number, total: number) {
     const ref = this.referenceName;
     const hasDiff = check.diff?.some(part => part.kind !== "same");
-    return <div className="mx-2 mb-2 grid gap-3 rounded-xl bg-surface-secondary p-3 text-sm">
+    return <div className="mx-2 mb-2 grid gap-3 rounded-lg border border-separator bg-surface p-3 text-sm">
       {check.expected && this.renderValue(`${ref} เขียนว่า${check.siPage ? ` (หน้า ${check.siPage})` : ""}`, check, "si")}
       {this.renderValue(`BL เขียนว่า${check.blPage ? ` (หน้า ${check.blPage})` : ""}`, check, "bl")}
       {hasDiff && <p className="text-xs text-muted">
@@ -160,15 +160,17 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     const reviewed = manual.filter(check => check.reviewed).length;
     const count = (option: (typeof FILTERS)[number]) => option.statuses.reduce((sum, status) => sum + counts[status], 0);
     return <aside aria-label="รายการตรวจ"
-      className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-separator bg-surface xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)]">
-      <div className="grid grid-cols-4 gap-1 border-b border-separator p-2" role="group" aria-label="แสดงเฉพาะ">
-        {FILTERS.map(option => <Button key={option.id} size="sm" variant={filter === option.id ? "primary" : "ghost"}
-          aria-pressed={filter === option.id} className="h-auto flex-col gap-0 px-1 py-1.5"
+      className="panel flex min-h-0 flex-col overflow-hidden xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)]">
+      <div className="border-b border-separator p-2"><div className="grid grid-cols-4 gap-0.5 rounded-lg bg-surface-secondary p-0.5" role="group" aria-label="แสดงเฉพาะ">
+        {FILTERS.map(option => <Button key={option.id} size="sm" variant="ghost"
+          aria-pressed={filter === option.id}
+          className={`h-auto flex-col gap-0 rounded-md px-1 py-1.5 ${filter === option.id
+            ? "bg-surface text-foreground shadow-[0_1px_2px_rgb(24_24_27/0.08)] ring-1 ring-separator hover:bg-surface" : "text-muted hover:bg-transparent hover:text-foreground"}`}
           onPress={() => this.setState({ filter: option.id, activeCheckId: null, activeSource: null })}>
-          <span className="text-base font-bold leading-tight tabular-nums">{count(option)}</span>
+          <span className="text-base font-semibold leading-tight tabular-nums">{count(option)}</span>
           <span className="text-[11px] font-medium">{option.label}</span>
         </Button>)}
-      </div>
+      </div></div>
       {manual.length > 0 && <p role="status" className={`border-b border-separator px-4 py-2 text-xs font-semibold ${reviewed === manual.length ? "text-green-700" : "text-sky-700"}`}>
         ตรวจด้วยคนแล้ว {reviewed}/{manual.length} หัวข้อ{reviewed === manual.length ? " · ครบแล้ว" : ""}
       </p>}
@@ -180,7 +182,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
           const selected = check.id === activeCheckId;
           const tone = STATUS_TONE[check.status];
           const done = check.manual && check.reviewed;
-          return <li key={check.id} id={`check-${check.id}`} className={selected ? "bg-accent-soft/40" : ""}>
+          return <li key={check.id} id={`check-${check.id}`} className={selected ? "bg-surface-secondary/70" : ""}>
             <Button variant="ghost" fullWidth aria-expanded={selected} onPress={() => this.select(selected ? null : check.id)}
               className="h-auto items-start justify-start gap-3 whitespace-normal rounded-none px-4 py-2.5 text-left font-normal">
               {/* The check's colour on both PDFs. */}
@@ -188,7 +190,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
                 className="mt-1 size-3.5 shrink-0 rounded-[4px]" />
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="flex items-baseline justify-between gap-2">
-                  <span className="text-sm font-semibold">{check.label}</span>
+                  <span className="text-sm font-medium">{check.label}</span>
                   <span className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${done ? "text-green-700" : tone.text}`}>
                     <span aria-hidden="true" className={`grid size-4 place-items-center rounded-full text-[10px] leading-none text-white ${done ? "bg-green-600" : tone.badge}`}>
                       {done ? "✓" : tone.sign}
@@ -213,7 +215,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     // the tabs only narrow the list.
     const checks = result.checks;
     return <section id="compare-results" aria-label="ผลการตรวจ" className="grid gap-4">
-      <header className="flex flex-wrap items-center gap-3 rounded-xl border border-separator bg-surface px-4 py-3">
+      <header className="panel flex flex-wrap items-center gap-3 px-4 py-3">
         <div className="mr-auto min-w-0">
           <h2 className="font-semibold">ผลตรวจ {result.checks.length} หัวข้อ</h2>
           <p className="text-xs text-muted">{context}</p>
@@ -234,7 +236,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
           <Button size="sm" variant="ghost" onPress={() => this.setState({ readingOpen: true })}>
             <ScanSearch size={16} aria-hidden="true" /> ระบบอ่านหัวข้ออะไรได้บ้าง
           </Button>
-          <Button size="sm" variant="secondary" onPress={onDownload}>
+          <Button size="sm" variant="outline" onPress={onDownload}>
             <Download size={16} aria-hidden="true" /> ดาวน์โหลดรายงาน
           </Button>
         </div>

@@ -55,29 +55,40 @@ export class FilePicker extends Component<FilePickerProps, FilePickerState> {
     if (!this.props.disabled) this.acceptFile(event.dataTransfer.files[0] ?? null);
   };
 
+  private static size(bytes: number) {
+    return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
   render() {
-    const { label, file, disabled } = this.props;
+    const { label, hint, file, disabled } = this.props;
     const { dragging } = this.state;
 
     return <section className="min-w-0 flex-1" aria-label={label}>
-      <h2 className="mb-2 text-sm font-semibold text-foreground">{label}</h2>
+      <h2 className="mb-2 flex items-baseline gap-2 text-sm font-medium text-foreground">
+        {label}{hint && <span className="truncate text-xs font-normal text-muted">{hint}</span>}
+      </h2>
       <div onDragEnter={this.dragEnter} onDragOver={this.dragOver}
         onDragLeave={this.dragLeave} onDrop={this.dropFile}>
         <FileInput inputRef={this.inputRef} accept="application/pdf" disabled={disabled}
           tabIndex={-1} aria-label={label} className="sr-only"
           onChange={event => this.acceptFile(event.target.files?.[0] ?? null)} />
         <Button type="button" variant="outline" isDisabled={disabled} onPress={this.chooseFile}
-          style={{ height: 176 }}
-          className={`flex h-44 w-full min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-5 text-center shadow-none transition-colors ${dragging
-            ? "border-accent bg-accent-soft text-accent"
-            : file ? "border-accent/50 bg-accent-soft/30 text-accent hover:border-accent hover:bg-accent-soft"
-              : "border-separator bg-surface text-muted hover:border-accent hover:bg-accent-soft hover:text-accent"}`}>
-          {file ? <FileText size={30} strokeWidth={1.8} aria-hidden="true" /> :
-            <CloudUpload size={32} strokeWidth={1.8} aria-hidden="true" />}
-          <span className="block max-w-full truncate text-sm font-medium">
-            {file ? file.name : "ลากไฟล์มาวาง หรือคลิกเพื่อเลือกไฟล์"}
+          style={{ height: 152 }}
+          className={`flex h-38 w-full min-w-0 flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-5 text-center font-normal shadow-none transition-colors ${dragging
+            ? "border-accent bg-accent-soft"
+            : file ? "border-solid border-separator bg-surface hover:border-field-border-hover hover:bg-surface-secondary/60"
+              : "border-field-border-hover bg-surface-secondary/50 hover:border-accent/60 hover:bg-accent-soft/40"}`}>
+          <span aria-hidden="true" className={`grid size-10 place-items-center rounded-lg border ${file || dragging
+            ? "border-accent/20 bg-accent-soft text-accent" : "border-separator bg-surface text-muted shadow-[var(--panel-shadow)]"}`}>
+            {file ? <FileText size={19} strokeWidth={1.75} /> : <CloudUpload size={19} strokeWidth={1.75} />}
           </span>
-          <span className="text-xs opacity-75">{file ? "คลิกเพื่อเปลี่ยนไฟล์ PDF" : "PDF"}</span>
+          {file ? <span className="grid max-w-full gap-0.5">
+            <span className="block max-w-full truncate text-sm font-medium text-foreground">{file.name}</span>
+            <span className="text-xs text-muted">{FilePicker.size(file.size)} · คลิกเพื่อเปลี่ยนไฟล์</span>
+          </span> : <span className="grid gap-0.5">
+            <span className="text-sm text-foreground"><span className="font-medium text-accent">คลิกเพื่อเลือกไฟล์</span> หรือลากมาวาง</span>
+            <span className="text-xs text-muted">PDF เท่านั้น</span>
+          </span>}
         </Button>
       </div>
     </section>;

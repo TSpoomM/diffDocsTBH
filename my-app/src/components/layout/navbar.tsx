@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { LogOut } from "lucide-react";
 import { Component } from "react";
 
 import { siteConfig, type NavItem } from "@/config/site";
@@ -55,10 +56,10 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
 
   private renderItem(item: NavItem) {
     const isActive = !item.isExternal && this.isActive(item);
-    const className = `rounded-full px-3 py-1.5 text-base font-medium transition-colors ${
+    const className = `rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors ${
       isActive
-        ? "bg-accent-soft text-accent font-semibold"
-        : "text-muted hover:text-foreground"
+        ? "bg-default text-foreground"
+        : "text-muted hover:bg-default/60 hover:text-foreground"
     }`;
 
     if (item.isExternal) {
@@ -90,31 +91,43 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
   render() {
     const { isMenuOpen, isSigningOut } = this.state;
     return (
-      <nav className="sticky top-0 z-40 border-b border-separator bg-surface/95 shadow-[0_1px_12px_rgba(0,91,50,0.06)] backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link
-            className="flex items-center gap-3 text-lg font-semibold"
-            href="/"
-          >
-            <Image
-              priority
-              alt="TBH"
-              className="size-9 object-contain"
-              height={44}
-              src={basePathService.withBasePath("/Logo.png")}
-              width={44}
-            />
-            <span>{siteConfig.name}</span>
-          </Link>
+      <nav className="sticky top-0 z-40 border-b border-separator bg-surface/80 backdrop-blur-md backdrop-saturate-150">
+        <div className="mx-auto flex h-14 items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-5">
+            <Link
+              className="flex shrink-0 items-center gap-2.5 text-[0.9375rem] font-semibold tracking-tight"
+              href="/"
+            >
+              <Image
+                priority
+                alt="TBH"
+                className="size-7 object-contain"
+                height={44}
+                src={basePathService.withBasePath("/Logo.png")}
+                width={44}
+              />
+              <span>{siteConfig.name}</span>
+            </Link>
 
-          <div className="hidden items-center gap-2 sm:flex">
-            {siteConfig.navItems.map((item) => (
-              <span key={item.href}>{this.renderItem(item)}</span>
-            ))}
-            <Button isDisabled={isSigningOut} onPress={this.signOut} variant="ghost">
-              {isSigningOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}
-            </Button>
+            <span aria-hidden="true" className="hidden h-5 w-px bg-separator sm:block" />
+
+            <div className="hidden items-center gap-0.5 sm:flex">
+              {siteConfig.navItems.map((item) => (
+                <span key={item.href}>{this.renderItem(item)}</span>
+              ))}
+            </div>
           </div>
+
+          <Button
+            className="hidden text-sm text-muted hover:text-foreground sm:inline-flex"
+            isDisabled={isSigningOut}
+            size="sm"
+            variant="ghost"
+            onPress={this.signOut}
+          >
+            <LogOut aria-hidden="true" size={15} />
+            {isSigningOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}
+          </Button>
 
           <Button
             isIconOnly
@@ -144,11 +157,12 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
 
         {isMenuOpen ? (
           <div className="border-t border-separator px-4 py-4 sm:hidden">
-            <div className="mx-auto flex max-w-6xl flex-col items-start gap-2">
+            <div className="flex flex-col items-start gap-1">
               {siteConfig.navItems.map((item) => (
                 <span key={item.href}>{this.renderItem(item)}</span>
               ))}
-              <Button isDisabled={isSigningOut} onPress={this.signOut} variant="ghost">
+              <Button isDisabled={isSigningOut} size="sm" variant="ghost" onPress={this.signOut}>
+                <LogOut aria-hidden="true" size={15} />
                 {isSigningOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}
               </Button>
             </div>

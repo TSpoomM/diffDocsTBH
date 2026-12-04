@@ -110,71 +110,74 @@ class ComparePage extends Component<object, ComparePageState> {
       profiles, customerSelection, showAdvanced, comparedNames } = this.state;
     const showResult = Boolean(siBlResult && mainFile && otherFile);
 
-    return <main className={`mx-auto flex w-full flex-col gap-5 px-4 pb-12 sm:px-6 ${showResult ? "max-w-[1800px] pt-5" : "max-w-5xl pt-8 lg:pt-12"}`}>
+    return <main className={`mx-auto flex w-full flex-col gap-4 px-4 pb-12 sm:px-6 ${showResult ? "max-w-[1800px] pt-4" : "max-w-4xl pt-10 lg:pt-14"}`}>
       {showResult ? <section aria-labelledby="compare-title"
-        className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-separator bg-surface px-4 py-3">
-        <h1 id="compare-title" className="text-lg font-bold">เปรียบเทียบ SI กับ BL</h1>
+        className="panel flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+        <h1 id="compare-title" className="text-[0.9375rem] font-semibold tracking-tight">เปรียบเทียบ SI กับ BL</h1>
+        <span aria-hidden="true" className="hidden h-4 w-px bg-separator sm:block" />
         <p className="min-w-0 flex-1 truncate text-sm text-muted" title={`${comparedNames.main} ↔ ${comparedNames.other}`}>
-          {comparedNames.main} <ArrowLeftRight size={14} className="inline align-[-2px]" aria-hidden="true" /> {comparedNames.other}
+          {comparedNames.main} <ArrowLeftRight size={13} className="mx-1 inline align-[-2px]" aria-hidden="true" /> {comparedNames.other}
         </p>
-        <Button type="button" variant="secondary" size="sm" onPress={() => this.setState({ siBlResult: null })}>
-          <RotateCcw size={16} aria-hidden="true" /> เปลี่ยนไฟล์ / ตรวจใหม่
+        <Button type="button" variant="outline" size="sm" onPress={() => this.setState({ siBlResult: null })}>
+          <RotateCcw size={15} aria-hidden="true" /> ตรวจใหม่
         </Button>
-      </section> : <section aria-labelledby="compare-title">
-        <div className="mb-6 text-center">
-          <h1 id="compare-title" className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-            เปรียบเทียบ SI กับ BL
-          </h1>
-          <p className="mx-auto mt-2 max-w-2xl text-sm text-muted sm:text-base">
+      </section> : <section aria-labelledby="compare-title" className="grid gap-6">
+        <header>
+          <p className="eyebrow">SI · BL</p>
+          <h1 id="compare-title" className="page-title mt-1">เปรียบเทียบ SI กับ BL</h1>
+          <p className="page-subtitle max-w-2xl">
             ใส่ SI (หรือ BL ที่ยืนยันแล้ว) ทางซ้าย และ BL ที่ต้องการตรวจทางขวา ระบบจะชี้จุดที่ไม่ตรงกันให้
           </p>
-        </div>
+        </header>
 
-        <div className="grid gap-5 rounded-2xl border border-separator bg-surface p-5 shadow-sm sm:p-6">
-          <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_3.25rem_minmax(0,1fr)] md:gap-4">
-            <FilePicker disabled={isBusy} file={mainFile} label="1. ต้นฉบับ · SI หรือ BL ที่ยืนยันแล้ว" onChange={this.setMainFile} />
-            <div className="flex justify-center pb-1 md:pb-15">
-              <Button type="button" variant="outline" isIconOnly
-                aria-label="สลับไฟล์ซ้ายและขวา"
-                isDisabled={isBusy || (!mainFile && !otherFile)} onPress={this.swapFiles}
-                className="size-11 min-w-0 rounded-full border border-separator bg-surface text-accent shadow-none hover:border-accent hover:bg-accent-soft">
-                <ArrowLeftRight size={18} aria-hidden="true" />
-              </Button>
+        <div className="panel overflow-hidden">
+          <div className="grid gap-5 p-5 sm:p-6">
+            <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_2.25rem_minmax(0,1fr)] md:gap-3">
+              <FilePicker disabled={isBusy} file={mainFile} label="ต้นฉบับ" hint="SI หรือ BL ที่ยืนยันแล้ว" onChange={this.setMainFile} />
+              <div className="flex justify-center md:pb-[3.75rem]">
+                <Button type="button" variant="outline" isIconOnly
+                  aria-label="สลับไฟล์ซ้ายและขวา"
+                  isDisabled={isBusy || (!mainFile && !otherFile)} onPress={this.swapFiles}
+                  className="size-9 min-w-0 rounded-full bg-surface text-muted hover:text-foreground">
+                  <ArrowLeftRight size={15} aria-hidden="true" />
+                </Button>
+              </div>
+              <FilePicker disabled={isBusy} file={otherFile} label="BL ที่ต้องการตรวจ" hint="ไฟล์ที่จะถูกตรวจ" onChange={this.setOtherFile} />
             </div>
-            <FilePicker disabled={isBusy} file={otherFile} label="2. BL ที่ต้องการตรวจ" onChange={this.setOtherFile} />
+
+            <Select label="ลูกค้า" isDisabled={isBusy} value={customerSelection}
+              description={<>ระบบใช้รายการตรวจของลูกค้านั้น · ตั้งค่าได้ที่ <Link href="/customers" className="font-medium text-accent hover:underline">รายการตรวจตามลูกค้า</Link></>}
+              options={[
+                { id: "auto", label: "ให้ระบบหาลูกค้าจาก SI เอง" },
+                { id: "all", label: "ไม่ระบุลูกค้า (ตรวจทุกหัวข้อ)" },
+                ...profiles.map(profile => ({ id: String(profile.id), label: profile.name })),
+              ]}
+              onSelectionChange={key => {
+                if (key) this.setState({ customerSelection: key as CustomerSelection, siBlResult: null });
+              }} />
+
+            <div className="grid gap-3">
+              <Button type="button" variant="ghost" size="sm" className="-ml-2 justify-self-start text-muted hover:text-foreground"
+                aria-expanded={showAdvanced} onPress={() => this.setState({ showAdvanced: !showAdvanced })}>
+                <ChevronDown size={15} aria-hidden="true" className={`transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
+                ตั้งค่าเพิ่มเติม{expectedHeadingsText.trim() ? " (มีหัวข้อที่ระบุไว้)" : ""}
+              </Button>
+              {showAdvanced && <TextArea label="หัวข้อ SI ที่ต้องการให้ระบบค้นหา"
+                description="ใช้เมื่อระบบหาหัวข้อใน SI ไม่เจอ · หนึ่งหัวข้อต่อบรรทัด ชื่อใกล้เคียงกันได้ · ปกติเว้นว่างไว้"
+                value={expectedHeadingsText} rows={3} isDisabled={isBusy}
+                onChange={value => this.setState({ expectedHeadingsText: value, siBlResult: null })}
+                placeholder={"เช่น MARKS\nDESCRIPTION\nWEIGHT"} />}
+            </div>
           </div>
 
-          <Select label="3. ลูกค้า" isDisabled={isBusy} value={customerSelection}
-            description={<>ระบบใช้รายการตรวจของลูกค้านั้น · ตั้งค่าได้ที่ <Link href="/customers" className="text-accent underline">รายการตรวจตามลูกค้า</Link></>}
-            options={[
-              { id: "auto", label: "ให้ระบบหาลูกค้าจาก SI เอง" },
-              { id: "all", label: "ไม่ระบุลูกค้า (ตรวจทุกหัวข้อ)" },
-              ...profiles.map(profile => ({ id: String(profile.id), label: profile.name })),
-            ]}
-            onSelectionChange={key => {
-              if (key) this.setState({ customerSelection: key as CustomerSelection, siBlResult: null });
-            }} />
-
-          <div className="grid gap-3">
-            <Button type="button" variant="ghost" size="sm" className="justify-self-start text-muted"
-              aria-expanded={showAdvanced} onPress={() => this.setState({ showAdvanced: !showAdvanced })}>
-              <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
-              ตั้งค่าเพิ่มเติม{expectedHeadingsText.trim() ? " (มีหัวข้อที่ระบุไว้)" : ""}
-            </Button>
-            {showAdvanced && <TextArea label="หัวข้อ SI ที่ต้องการให้ระบบค้นหา"
-              description="ใช้เมื่อระบบหาหัวข้อใน SI ไม่เจอ · หนึ่งหัวข้อต่อบรรทัด ชื่อใกล้เคียงกันได้ · ปกติเว้นว่างไว้"
-              value={expectedHeadingsText} rows={3} isDisabled={isBusy}
-              onChange={value => this.setState({ expectedHeadingsText: value, siBlResult: null })}
-              placeholder={"เช่น MARKS\nDESCRIPTION\nWEIGHT"} />}
-          </div>
-
-          <div className="flex flex-col items-center gap-3 border-t border-separator pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-separator bg-surface-secondary/50 px-5 py-3.5 sm:px-6">
+            <span role="status" className="min-w-0 flex-1 truncate text-sm text-muted">
+              {status || (!mainFile || !otherFile ? "เลือกไฟล์ให้ครบทั้งสองฝั่งก่อนเริ่มตรวจ" : "พร้อมตรวจ · ระบบอ่านไฟล์ในเครื่องนี้เท่านั้น")}
+            </span>
             <Button type="button" isDisabled={!mainFile || !otherFile || isBusy}
-              variant="primary" size="lg" onPress={this.run}
-              className="min-w-52 rounded-xl px-8 font-semibold shadow-sm">
+              variant="primary" onPress={this.run} className="min-w-36 font-medium">
               {isBusy ? "กำลังเปรียบเทียบ…" : "เปรียบเทียบ"}
             </Button>
-            {status && <span role="status" className="text-center text-sm text-muted">{status}</span>}
           </div>
         </div>
       </section>}
