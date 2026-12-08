@@ -7,7 +7,8 @@ export class SiBlReportService {
       ...(result.profile ? [`- Customer check list: ${result.profile.name} (${result.profile.source})`] : []), ""];
     for (const check of result.checks) {
       const tick = check.manual ? (check.reviewed ? " [x] ตรวจแล้ว" : " [ ] ยังไม่ได้ตรวจ") : "";
-      lines.push(`- **${check.label} — ${check.status}**${tick}: SI "${check.expected}" (p. ${check.siPage})` +
+      lines.push(`- **${check.label} — ${check.status}**${tick}: ` +
+        (check.expectedFrom ? `expected "${check.expected}" (${check.expectedFrom})` : `SI "${check.expected}" (p. ${check.siPage})`) +
         (check.actual ? `; BL "${check.actual}"` : "") +
         (check.blPage ? ` (p. ${check.blPage})` : "") +
         (check.note ? `; ${check.note}` : ""));

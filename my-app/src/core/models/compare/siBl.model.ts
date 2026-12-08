@@ -38,6 +38,11 @@ export type SiBlCheck = {
   blHeadingRectPages?: number[];
   diff?: SiBlDiffPart[];
   note?: string;
+  /**
+   * Set when `expected` is not text quoted from the SI but what a rule asks the BL for (a customer's
+   * required wording, the shipped-on-board line built from the SI's vessel and port): where it came from.
+   */
+  expectedFrom?: string;
   /** The customer has a person decide this check ("ตรวจด้วยคน"); `reviewed` is that person's tick on the results page. */
   manual?: boolean;
   reviewed?: boolean;

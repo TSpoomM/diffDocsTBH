@@ -3,6 +3,7 @@ import type { CustomerProfile } from "@/core/models/compare/customerProfile.mode
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import { CustomerProfileRules, InvalidCustomerProfileError } from "./customerProfile.rules";
 import { SiBlComparerService } from "./siBlComparer.service";
+import { ALWAYS_ON_CHECKS } from "./siBlFields";
 import blOne from "./__fixtures__/bl-one-xn214.json";
 import siXn214 from "./__fixtures__/si-xn214.json";
 import evergreenDraft from "./__fixtures__/bl-evergreen-yy156-draft1.json";
@@ -39,9 +40,9 @@ describe("comparison with a customer profile", () => {
   const si = () => structuredClone(siXn214) as OcrPageModel[];
   const bl = () => structuredClone(blOne) as OcrPageModel[];
 
-  it("runs only the customer's checks", () => {
+  it("runs only the customer's checks, plus the BL's own checks that always run", () => {
     const checks = new SiBlComparerService().compare(si(), bl(), { checks: ["vessel", "description"], requiredPhrases: [] }).checks;
-    expect(checks.map(check => check.id)).toEqual(["vessel", "description"]);
+    expect(checks.map(check => check.id).filter(id => !ALWAYS_ON_CHECKS.includes(id))).toEqual(["vessel", "description"]);
     expect(checks.find(check => check.id === "description")?.status).toBe("matched");
   });
 

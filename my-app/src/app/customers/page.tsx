@@ -1,19 +1,19 @@
 "use client";
 
 import { Component, type FormEvent } from "react";
-import { ChevronDown, History, ListChecks, MapPin, Plus } from "lucide-react";
+import { History, ListChecks, MapPin, Plus, Users } from "lucide-react";
 import { FilePicker } from "@/components/compare/filePicker";
 import { PdfFrame } from "@/components/compare/pdfFrame";
 import type { PdfHighlight, PdfSide } from "@/core/models/compare/pdfViewer.model";
 import type { Located } from "@/core/models/compare/siBlField.model";
 import { SiBlHighlightService } from "@/core/services/compare/siBlHighlight.service";
-import { Button, Card, Checkbox, Chip, Input, Modal, Select, TextArea, Toast } from "@/components/ui";
+import { Alert, Button, Card, Checkbox, Chip, Disclosure, EmptyState, Form, Input, Modal, Select, Spinner, TextArea, Toast } from "@/components/ui";
 import type { CheckMethod, CustomerProfile, CustomerProfileLog, CustomerProfileLogAction, HeadingRule, SiAnalysis } from "@/core/models/compare/customerProfile.model";
 import { customerProfileApiService } from "@/core/services/client/customerProfile-api.service";
 import { sessionApiService } from "@/core/services/client/session-api.service";
 import { CompareService } from "@/core/services/compare/compare.service";
 import { CustomerProfileRules } from "@/core/services/compare/customerProfile.rules";
-import { checkMethods, HEADING_RULE_METHODS, SI_BL_CHECK_OPTIONS, SI_BL_FIELDS, type MethodOption } from "@/core/services/compare/siBlFields";
+import { ALWAYS_ON_CHECKS, checkMethods, HEADING_RULE_METHODS, SI_BL_CHECK_OPTIONS, SI_BL_FIELDS, type MethodOption } from "@/core/services/compare/siBlFields";
 
 type Draft = { id?: number; name: string; keywordsText: string; checks: string[]; phrasesText: string; forbiddenText: string; checklistText: string;
   methods: Record<string, CheckMethod>; headingRules: HeadingRule[] };
@@ -50,7 +50,9 @@ type CustomersPageState = {
   lastChange: CustomerProfileLog | null;
 };
 
-const ALL_CHECKS = SI_BL_CHECK_OPTIONS.map(option => option.id);
+// The BL's own checks always run (ALWAYS_ON_CHECKS), so a profile neither lists nor offers them.
+const ALL_CHECKS = SI_BL_CHECK_OPTIONS.map(option => option.id).filter(id => !ALWAYS_ON_CHECKS.includes(id));
+const ALWAYS_ON_LABELS = SI_BL_CHECK_OPTIONS.filter(option => ALWAYS_ON_CHECKS.includes(option.id)).map(option => option.label);
 const emptyDraft = (): Draft => ({ name: "", keywordsText: "", checks: [...ALL_CHECKS], phrasesText: "", forbiddenText: "", checklistText: "",
   methods: {}, headingRules: [] });
 const lines = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -126,7 +128,7 @@ export default class CustomersPage extends Component<object, CustomersPageState>
           at: { heading: finding.headingRects ?? [], value: finding.valueRects ?? [] } });
       }
     }
-    for (const option of SI_BL_CHECK_OPTIONS.filter(candidate => !seen.has(candidate.id))) {
+    for (const option of SI_BL_CHECK_OPTIONS.filter(candidate => !seen.has(candidate.id) && !ALWAYS_ON_CHECKS.includes(candidate.id))) {
       rows.push({ key: option.id, checkId: option.id, title: option.label, value: "", fromSi: false,
         hint: analysis ? "ไม่มีใน SI ตัวอย่าง ระบบตรวจจาก BL" : "" });
     }
@@ -164,19 +166,20 @@ export default class CustomersPage extends Component<object, CustomersPageState>
     const manual = draft.checks.filter(id => draft.methods[id] === "manual").length +
       draft.headingRules.filter(rule => rule.method === "manual").length;
     const exact = draft.checks.filter(id => draft.methods[id] === "exact" || draft.methods[id] === "numberExact").length;
-    const count = draft.checks.length + draft.headingRules.length;
+    const count = draft.checks.filter(id => !ALWAYS_ON_CHECKS.includes(id)).length + draft.headingRules.length;
     return <section aria-label="หัวข้อที่ต้องตรวจ" className="grid gap-3 rounded-xl border border-separator p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold">2. ติ๊กหัวข้อที่ต้องตรวจ</h3>
           <p className="text-xs text-muted">ตรวจ {count} หัวข้อ{exact ? ` · พิมพ์เหมือนกันทุกตัว ${exact}` : ""}{manual ? ` · ให้คนดูเอง ${manual}` : ""}</p>
+          <p className="text-xs text-muted">ตรวจทุกครั้งเสมอ (ไม่ต้องติ๊ก): {ALWAYS_ON_LABELS.join(" · ")}</p>
         </div>
         <Button type="button" variant="secondary" onPress={() => this.setState({ checksOpen: true })}>
           <ListChecks size={16} aria-hidden="true" /> เลือกหัวข้อ
         </Button>
       </div>
       {count > 0 && <div className="flex flex-wrap gap-1.5">
-        {draft.checks.map(id => <Chip key={id} color={draft.methods[id] === "manual" ? "warning" : draft.methods[id] ? "accent" : "default"}>
+        {draft.checks.filter(id => !ALWAYS_ON_CHECKS.includes(id)).map(id => <Chip key={id} color={draft.methods[id] === "manual" ? "warning" : draft.methods[id] ? "accent" : "default"}>
           {titles.get(id) ?? id}
         </Chip>)}
         {draft.headingRules.map(rule => <Chip key={rule.title} color={rule.method === "manual" ? "warning" : "accent"}>{rule.title}</Chip>)}
@@ -262,6 +265,7 @@ export default class CustomersPage extends Component<object, CustomersPageState>
       </p> : <p className="text-sm text-muted">ใส่ SI ในหน้าหลัก จะเห็นหัวข้อบนเอกสารจริงให้คลิกเลือก</p>}
       <p className="text-sm text-muted">{showSi ? "คลิกหัวข้อบน SI ทางซ้าย แล้วติ๊กว่าจะตรวจไหม สีเดียวกัน = หัวข้อเดียวกัน กรอบเส้นประ = ยังไม่ได้เลือก · " : ""}
         ระบบเลือกวิธีตรวจที่เหมาะให้แล้ว เปลี่ยนได้ถ้าต้องการ · กด “เสร็จ” แล้วอย่าลืมกด “บันทึก”</p>
+      <p className="text-sm text-muted">ตรวจทุกครั้งเสมอ ไม่ต้องติ๊ก: {ALWAYS_ON_LABELS.join(" · ")}</p>
       {fromSi.length > 0 && <section>
         <h3 className="text-sm font-semibold">หัวข้อใน SI</h3>
         <ul className="grid gap-1">{fromSi.map(({ row, index }) => this.renderRow(draft, row, disabled, index))}</ul>
@@ -331,9 +335,10 @@ export default class CustomersPage extends Component<object, CustomersPageState>
     return <Modal isOpen={historyOpen} onOpenChange={isOpen => this.setState({ historyOpen: isOpen })} size="lg" scroll="inside"
       title={name ? `ประวัติการแก้ไข: ${name}` : "ประวัติการแก้ไขทั้งหมด"}
       footer={<Button type="button" variant="primary" onPress={() => this.setState({ historyOpen: false })}>ปิด</Button>}>
-      {historyLoading ? <p role="status" className="text-sm">กำลังโหลด...</p> :
-        historyError ? <p className="text-sm text-muted">{historyError}</p> :
-        history.length === 0 ? <p className="text-sm text-muted">ยังไม่มีประวัติ ระบบเริ่มเก็บว่าใครสร้าง แก้ไข หรือลบ ตั้งแต่เปิดใช้ส่วนนี้</p> :
+      {historyLoading ? <div className="flex justify-center py-6"><Spinner label="กำลังโหลด..." /></div> :
+        historyError ? <Alert status="danger">{historyError}</Alert> :
+        history.length === 0 ? <EmptyState icon={<History size={20} strokeWidth={1.75} />} title="ยังไม่มีประวัติ"
+          description="ระบบเริ่มเก็บว่าใครสร้าง แก้ไข หรือลบ ตั้งแต่เปิดใช้ส่วนนี้" /> :
         <ol className="divide-y divide-separator" aria-label="ประวัติการแก้ไข">
           {history.map(entry => <li key={entry.id} className="grid gap-1.5 py-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -409,13 +414,10 @@ export default class CustomersPage extends Component<object, CustomersPageState>
     ].filter(Boolean).join(" · ");
     const open = this.state.moreOpen;
     return <section aria-label="ตั้งค่าเพิ่มเติม" className="grid gap-4 rounded-xl border border-separator p-4">
-      <Button type="button" variant="ghost" size="sm" className="justify-self-start" aria-expanded={open}
-        onPress={() => this.setState({ moreOpen: !open })}>
-        <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${open ? "rotate-180" : ""}`} />
-        ตั้งค่าเพิ่มเติม (ไม่บังคับ){summary ? ` · ${summary}` : ""}
-      </Button>
-      {!open && <p className="-mt-2 text-xs text-muted">ข้อความที่ลูกค้าต้องการแต่ไม่มีใน SI เช่น ต้องมี PRODUCT OF THAILAND, ห้ามมีเบอร์โทรในช่อง shipper, ต้องมี agent ปลายทาง</p>}
-      {open && <>
+      <Disclosure isExpanded={open} onExpandedChange={isExpanded => this.setState({ moreOpen: isExpanded })}
+        title={<>ตั้งค่าเพิ่มเติม (ไม่บังคับ){summary ? ` · ${summary}` : ""}</>}>
+      <div className="grid gap-4">
+
         <TextArea isDisabled={disabled} label="ข้อความที่ BL ต้องมี" rows={4} value={draft.phrasesText}
           description="ใช้กับข้อความที่ไม่มีใน SI แต่ลูกค้าต้องการ ถ้า BL ไม่มี ระบบจะแจ้ง “ไม่พบใน BL” ถ้าสะกดผิดจะชี้คำที่ผิด · หนึ่งข้อความต่อบรรทัด · ส่วนที่เปลี่ยนทุก order ให้ใส่ {เลข} แทนตัวเลข หรือ {ข้อความ} แทนคำ ระบบจะตรวจคำอื่นให้ และโชว์ค่าในช่องว่างให้คนเช็ก"
           placeholder={"{เลข} DAYS FREE DEMURRAGE AND {เลข} DAYS FREE DETENTION AT DESTINATION\nPRODUCT OF THAILAND"}
@@ -429,7 +431,9 @@ export default class CustomersPage extends Component<object, CustomersPageState>
         <TextArea isDisabled={disabled} label="ชื่อที่ใช้จำลูกค้านี้" rows={2} value={draft.keywordsText}
           description="ระบบใส่ให้จาก SI แล้ว · ถ้าใน SI มีคำนี้ (เช่น ชื่อ consignee) หน้าเปรียบเทียบจะเลือกรายการตรวจนี้ให้เอง · หนึ่งชื่อต่อบรรทัด"
           placeholder={"HAOHUA (VIETNAM)"} onChange={keywordsText => this.updateDraft({ keywordsText })} />
-      </>}
+      </div>
+      </Disclosure>
+      {!open && <p className="-mt-2 text-xs text-muted">ข้อความที่ลูกค้าต้องการแต่ไม่มีใน SI เช่น ต้องมี PRODUCT OF THAILAND, ห้ามมีเบอร์โทรในช่อง shipper, ต้องมี agent ปลายทาง</p>}
     </section>;
   }
 
@@ -438,7 +442,7 @@ export default class CustomersPage extends Component<object, CustomersPageState>
     const disabled = !isAdmin || saving;
     const id = draft.id;
     return <Card>
-      <form onSubmit={this.submit} className="grid gap-5">
+      <Form onSubmit={this.submit} className="grid gap-5">
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold tracking-tight">{id ? `แก้ไข: ${draft.name}` : "เพิ่มลูกค้า"}</h2>
@@ -454,7 +458,7 @@ export default class CustomersPage extends Component<object, CustomersPageState>
           <FilePicker disabled={saving || Boolean(analyzing)} file={siFile} label="1. ใส่ SI ใบไหนก็ได้ของลูกค้านี้"
             onChange={file => void this.analyzeSi(file)} />
           <p className="mt-1 text-xs text-muted">ระบบจะดึงหัวข้อทั้งหมดใน SI ออกมาให้ติ๊ก และตั้งชื่อลูกค้าให้ · ใช้แค่ตอนตั้งค่า ไม่ต้องใส่ทุก order (ระบบไม่เก็บไฟล์ไว้)</p>
-          {analyzing && <p role="status" className="mt-2 text-sm text-muted">{analyzing}</p>}
+          {analyzing && <Spinner label={analyzing} className="mt-2" />}
         </section>}
         {this.renderChecksSummary(draft)}
         <Input isRequired isDisabled={disabled} label="3. ชื่อลูกค้า" value={draft.name}
@@ -462,11 +466,11 @@ export default class CustomersPage extends Component<object, CustomersPageState>
         {this.renderMore(draft, disabled)}
         {isAdmin ? <div className="-mx-1 flex flex-wrap justify-between gap-2 border-t border-separator px-1 pt-4">
           {draft.id ? <Button type="button" variant="danger-soft" isDisabled={saving} onPress={() => this.setState({ confirmDelete: true })}>ลบ</Button> : <span />}
-          <Button type="submit" variant="primary" isDisabled={saving || !draft.name.trim() || !draft.checks.length}>
-            {saving ? "กำลังบันทึก..." : "บันทึก"}
+          <Button type="submit" variant="primary" isPending={saving} isDisabled={!draft.name.trim() || !draft.checks.length}>
+            {saving ? <><Spinner size="sm" /> กำลังบันทึก...</> : "บันทึก"}
           </Button>
         </div> : <p className="text-xs text-muted">เฉพาะ Admin เท่านั้นที่แก้ไขได้</p>}
-      </form>
+      </Form>
       {this.renderChecksModal(draft, disabled)}
     </Card>;
   }
@@ -492,8 +496,8 @@ export default class CustomersPage extends Component<object, CustomersPageState>
         <Card contentClassName="!p-0" className="self-start overflow-hidden !gap-0 !p-0">
           <p className="eyebrow border-b border-separator px-4 py-2.5">ลูกค้า · {profiles.length}</p>
           <ul className="grid gap-0.5 p-1.5" aria-label="ลูกค้า">
-            {loading ? <li className="p-3 text-sm text-muted">กำลังโหลด...</li> : profiles.length === 0 ?
-              <li className="p-3 text-sm text-muted">ยังไม่มีรายการตรวจของลูกค้า</li> :
+            {loading ? <li className="p-3"><Spinner label="กำลังโหลด..." /></li> : profiles.length === 0 ?
+              <li><EmptyState icon={<Users size={20} strokeWidth={1.75} />} title="ยังไม่มีรายการตรวจของลูกค้า" className="py-6" /></li> :
               profiles.map(profile => <li key={profile.id}>
                 <Button variant="ghost" fullWidth onPress={() => this.edit(profile)} aria-current={draft?.id === profile.id || undefined}
                   className={`h-auto flex-col items-start justify-start gap-0.5 rounded-lg px-3 py-2.5 text-left text-sm ${draft?.id === profile.id ? "bg-default" : ""}`}>
@@ -503,12 +507,9 @@ export default class CustomersPage extends Component<object, CustomersPageState>
               </li>)}
           </ul>
         </Card>
-        {draft ? this.renderEditor(draft) : <div className="grid min-h-64 place-items-center rounded-xl border border-dashed border-field-border text-center">
-          <div className="grid justify-items-center gap-2 p-6">
-            <ListChecks size={20} strokeWidth={1.75} aria-hidden="true" className="text-muted" />
-            <p className="text-sm text-muted">เลือกลูกค้าทางซ้ายเพื่อดูรายการตรวจ</p>
-          </div>
-        </div>}
+        {draft ? this.renderEditor(draft) : <EmptyState icon={<ListChecks size={20} strokeWidth={1.75} />}
+          description="เลือกลูกค้าทางซ้ายเพื่อดูรายการตรวจ"
+          className="min-h-64 place-content-center rounded-xl border border-dashed border-field-border" />}
       </div>
       <Modal isOpen={confirmDelete} isDismissable={!deleting} title="ยืนยันการลบ"
         onOpenChange={isOpen => { if (!isOpen && !deleting) this.setState({ confirmDelete: false }); }}

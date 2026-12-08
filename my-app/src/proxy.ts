@@ -7,7 +7,7 @@ export async function proxy(request: NextRequest) {
 
   if (isDevAuthBypassEnabled) {
     if (url.pathname === "/login") {
-      url.pathname = "/";
+      url.pathname = "/compare";
       url.search = "";
       return NextResponse.redirect(url);
     }

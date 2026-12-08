@@ -385,4 +385,85 @@ body {
     --input-bg-hover: var(--field-background);
     --input-bg-focus: var(--field-background);
   }
+
+  /* SegmentedControl (components/ui/segmentedControl.tsx): a ToggleButtonGroup drawn as one track. */
+  .segmented {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: 0.625rem;
+    background-color: var(--surface-secondary);
+  }
+
+  .segmented .segmented__option {
+    --toggle-button-bg: transparent;
+    --toggle-button-bg-hover: color-mix(in oklab, var(--surface) 60%, transparent);
+    --toggle-button-bg-pressed: var(--surface);
+    --toggle-button-bg-selected: var(--surface);
+    --toggle-button-bg-selected-hover: var(--surface);
+    --toggle-button-fg: var(--muted);
+    width: auto;
+    min-width: 0;
+    height: auto;
+    min-height: 3.25rem;
+    padding: 0.5rem 0.25rem;
+    border-radius: 0.5rem;
+    flex: none;
+  }
+
+  .segmented .segmented__option:hover {
+    color: var(--foreground);
+  }
+
+  .segmented .segmented__option[data-selected="true"] {
+    color: var(--foreground);
+    box-shadow: 0 1px 3px rgb(24 24 27 / 0.1), 0 0 0 1px var(--separator);
+  }
+
+  /* The check list on the results page (siBlWorkspace.tsx): one Accordion per status group. */
+  .check-list .accordion__trigger {
+    padding: 0.625rem 1rem;
+    font-weight: 400;
+  }
+
+  .check-list .check-row + .check-row {
+    border-top: 1px solid var(--separator);
+  }
+
+  .check-list .accordion__body-inner {
+    padding: 0;
+    color: var(--foreground);
+  }
+
+  /* The check cards on the results page (siBlWorkspace.tsx): ListBox items drawn as cards. */
+  .check-cards .check-card {
+    display: block;
+    min-height: 0;
+    padding: 0.625rem 0.75rem 0.75rem;
+    border: 1px solid var(--separator);
+    border-radius: 0.625rem;
+    background-color: var(--surface);
+    box-shadow: var(--panel-shadow);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  .check-cards .check-card:hover,
+  .check-cards .check-card[data-hovered="true"] {
+    background-color: var(--surface);
+    border-color: var(--field-border-hover);
+  }
+
+  .check-cards .check-card:active,
+  .check-cards .check-card[data-pressed="true"] {
+    transform: none;
+  }
+
+  .check-cards .check-card--selected,
+  .check-cards .check-card--selected:hover {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent), 0 4px 12px -4px rgb(24 24 27 / 0.12);
+  }
 }

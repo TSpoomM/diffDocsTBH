@@ -1,13 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { Component } from "react";
 
 import { siteConfig, type NavItem } from "@/config/site";
-import { Button, Toast } from "@/components/ui";
+import { Button, Link, Separator, Toast } from "@/components/ui";
 import { basePathService } from "@/core/services/client/basePath.service";
 import { sessionApiService } from "@/core/services/client/session-api.service";
 
@@ -56,32 +55,19 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
 
   private renderItem(item: NavItem) {
     const isActive = !item.isExternal && this.isActive(item);
-    const className = `rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors ${
+    const className = `rounded-md px-2.5 py-1.5 text-sm font-medium no-underline transition-colors ${
       isActive
         ? "bg-default text-foreground"
         : "text-muted hover:bg-default/60 hover:text-foreground"
     }`;
-
-    if (item.isExternal) {
-      return (
-        <a
-          className={className}
-          href={item.href}
-          rel="noopener noreferrer"
-          target="_blank"
-          onClick={this.closeMenu}
-        >
-          {item.label}
-        </a>
-      );
-    }
 
     return (
       <Link
         aria-current={isActive ? "page" : undefined}
         className={className}
         href={item.href}
-        onClick={this.closeMenu}
+        isExternal={item.isExternal}
+        onPress={this.closeMenu}
       >
         {item.label}
       </Link>
@@ -95,8 +81,8 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
         <div className="mx-auto flex h-14 items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-5">
             <Link
-              className="flex shrink-0 items-center gap-2.5 text-[0.9375rem] font-semibold tracking-tight"
-              href="/"
+              className="flex shrink-0 items-center gap-2.5 text-[0.9375rem] font-semibold tracking-tight text-foreground no-underline"
+              href="/compare"
             >
               <Image
                 priority
@@ -109,7 +95,7 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
               <span>{siteConfig.name}</span>
             </Link>
 
-            <span aria-hidden="true" className="hidden h-5 w-px bg-separator sm:block" />
+            <Separator orientation="vertical" className="hidden h-5 sm:block" />
 
             <div className="hidden items-center gap-0.5 sm:flex">
               {siteConfig.navItems.map((item) => (

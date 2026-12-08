@@ -2,12 +2,11 @@
 
 import type { ComparePageState, CustomerSelection } from "@/core/models/compare/comparePage.model";
 import { Component } from "react";
-import Link from "next/link";
-import { ArrowLeftRight, ChevronDown, RotateCcw } from "lucide-react";
+import { ArrowLeftRight } from "lucide-react";
 
 import { FilePicker } from "@/components/compare/filePicker";
 import { SiBlWorkspace } from "@/components/compare/siBlWorkspace";
-import { Button, Select, TextArea, Toast } from "@/components/ui";
+import { Button, Disclosure, Link, Select, Spinner, TextArea, Toast } from "@/components/ui";
 import { describeError } from "@/core/services/client/errorMessage";
 import { customerProfileApiService } from "@/core/services/client/customerProfile-api.service";
 import { CompareService } from "@/core/services/compare/compare.service";
@@ -110,86 +109,85 @@ class ComparePage extends Component<object, ComparePageState> {
       profiles, customerSelection, showAdvanced, comparedNames } = this.state;
     const showResult = Boolean(siBlResult && mainFile && otherFile);
 
-    return <main className={`mx-auto flex w-full flex-col gap-4 px-4 pb-12 sm:px-6 ${showResult ? "max-w-[1800px] pt-4" : "max-w-4xl pt-10 lg:pt-14"}`}>
-      {showResult ? <section aria-labelledby="compare-title"
-        className="panel flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-        <h1 id="compare-title" className="text-[0.9375rem] font-semibold tracking-tight">เปรียบเทียบ SI กับ BL</h1>
-        <span aria-hidden="true" className="hidden h-4 w-px bg-separator sm:block" />
-        <p className="min-w-0 flex-1 truncate text-sm text-muted" title={`${comparedNames.main} ↔ ${comparedNames.other}`}>
-          {comparedNames.main} <ArrowLeftRight size={13} className="mx-1 inline align-[-2px]" aria-hidden="true" /> {comparedNames.other}
-        </p>
-        <Button type="button" variant="outline" size="sm" onPress={() => this.setState({ siBlResult: null })}>
-          <RotateCcw size={15} aria-hidden="true" /> ตรวจใหม่
-        </Button>
-      </section> : <section aria-labelledby="compare-title" className="grid gap-6">
-        <header>
+    if (showResult && siBlResult && mainFile && otherFile) {
+      return <main className="w-full">
+        <h1 id="compare-title" className="sr-only">เปรียบเทียบ SI กับ BL: {comparedNames.main} กับ {comparedNames.other}</h1>
+        <SiBlWorkspace result={siBlResult} siFile={mainFile} blFile={otherFile}
+          onDownload={this.downloadReport} onToggleReviewed={this.toggleReviewed}
+          onRestart={() => this.setState({ siBlResult: null })}
+          context={<>
+            {siBlResult.referenceKind === "BL" ? "เทียบ BL ต้นฉบับกับ BL ที่ตรวจ" : "เทียบ SI กับ BL"}{" · "}
+            {siBlResult.profile ? <>ใช้รายการตรวจของ <span className="font-semibold text-foreground">{siBlResult.profile.name}</span>
+              {siBlResult.profile.source === "detected" ? " (ระบบหาเจอจาก SI)" : " (เลือกเอง)"}</> :
+              customerSelection === "auto" && profiles.length ? "ไม่พบลูกค้าที่ตรงกับ SI จึงตรวจทุกหัวข้อ" : "ตรวจทุกหัวข้อ"}
+          </>} />
+      </main>;
+    }
+
+    const ready = Boolean(mainFile && otherFile);
+    return <main className="w-full">
+      <section aria-labelledby="compare-title" className="flex flex-col bg-surface xl:h-[calc(100dvh-3.5rem)]">
+        <header className="grid justify-items-center gap-1 border-b border-separator px-4 py-4 text-center">
           <p className="eyebrow">SI · BL</p>
-          <h1 id="compare-title" className="page-title mt-1">เปรียบเทียบ SI กับ BL</h1>
+          <h1 id="compare-title" className="page-title">เปรียบเทียบ SI กับ BL</h1>
           <p className="page-subtitle max-w-2xl">
             ใส่ SI (หรือ BL ที่ยืนยันแล้ว) ทางซ้าย และ BL ที่ต้องการตรวจทางขวา ระบบจะชี้จุดที่ไม่ตรงกันให้
           </p>
         </header>
 
-        <div className="panel overflow-hidden">
-          <div className="grid gap-5 p-5 sm:p-6">
-            <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_2.25rem_minmax(0,1fr)] md:gap-3">
-              <FilePicker disabled={isBusy} file={mainFile} label="ต้นฉบับ" hint="SI หรือ BL ที่ยืนยันแล้ว" onChange={this.setMainFile} />
-              <div className="flex justify-center md:pb-[3.75rem]">
-                <Button type="button" variant="outline" isIconOnly
-                  aria-label="สลับไฟล์ซ้ายและขวา"
-                  isDisabled={isBusy || (!mainFile && !otherFile)} onPress={this.swapFiles}
-                  className="size-9 min-w-0 rounded-full bg-surface text-muted hover:text-foreground">
-                  <ArrowLeftRight size={15} aria-hidden="true" />
-                </Button>
-              </div>
-              <FilePicker disabled={isBusy} file={otherFile} label="BL ที่ต้องการตรวจ" hint="ไฟล์ที่จะถูกตรวจ" onChange={this.setOtherFile} />
+        <div className="grid min-h-0 flex-1 xl:grid-cols-[21rem_minmax(0,1fr)]">
+          <aside aria-label="ตั้งค่าการตรวจ" className="flex min-h-0 flex-col border-b border-separator xl:border-b-0 xl:border-r">
+            <div className="grid content-start gap-5 overflow-y-auto p-4">
+              <h2 className="text-sm font-semibold text-foreground">ตั้งค่าการตรวจ</h2>
+              <Select label="ลูกค้า" isDisabled={isBusy} value={customerSelection}
+                description={<>ระบบใช้รายการตรวจของลูกค้านั้น · ตั้งค่าได้ที่ <Link href="/customers" className="text-xs font-medium">รายการตรวจตามลูกค้า</Link></>}
+                options={[
+                  { id: "auto", label: "ให้ระบบหาลูกค้าจาก SI เอง" },
+                  { id: "all", label: "ไม่ระบุลูกค้า (ตรวจทุกหัวข้อ)" },
+                  ...profiles.map(profile => ({ id: String(profile.id), label: profile.name })),
+                ]}
+                onSelectionChange={key => {
+                  if (key) this.setState({ customerSelection: key as CustomerSelection, siBlResult: null });
+                }} />
+
+              <Disclosure isExpanded={showAdvanced} onExpandedChange={isExpanded => this.setState({ showAdvanced: isExpanded })}
+                title={<>ตั้งค่าเพิ่มเติม{expectedHeadingsText.trim() ? " (มีหัวข้อที่ระบุไว้)" : ""}</>}>
+                <TextArea label="หัวข้อ SI ที่ต้องการให้ระบบค้นหา"
+                  description="ใช้เมื่อระบบหาหัวข้อใน SI ไม่เจอ · หนึ่งหัวข้อต่อบรรทัด ชื่อใกล้เคียงกันได้ · ปกติเว้นว่างไว้"
+                  value={expectedHeadingsText} rows={3} isDisabled={isBusy}
+                  onChange={value => this.setState({ expectedHeadingsText: value, siBlResult: null })}
+                  placeholder={"เช่น MARKS\nDESCRIPTION\nWEIGHT"} />
+              </Disclosure>
             </div>
 
-            <Select label="ลูกค้า" isDisabled={isBusy} value={customerSelection}
-              description={<>ระบบใช้รายการตรวจของลูกค้านั้น · ตั้งค่าได้ที่ <Link href="/customers" className="font-medium text-accent hover:underline">รายการตรวจตามลูกค้า</Link></>}
-              options={[
-                { id: "auto", label: "ให้ระบบหาลูกค้าจาก SI เอง" },
-                { id: "all", label: "ไม่ระบุลูกค้า (ตรวจทุกหัวข้อ)" },
-                ...profiles.map(profile => ({ id: String(profile.id), label: profile.name })),
-              ]}
-              onSelectionChange={key => {
-                if (key) this.setState({ customerSelection: key as CustomerSelection, siBlResult: null });
-              }} />
-
-            <div className="grid gap-3">
-              <Button type="button" variant="ghost" size="sm" className="-ml-2 justify-self-start text-muted hover:text-foreground"
-                aria-expanded={showAdvanced} onPress={() => this.setState({ showAdvanced: !showAdvanced })}>
-                <ChevronDown size={15} aria-hidden="true" className={`transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
-                ตั้งค่าเพิ่มเติม{expectedHeadingsText.trim() ? " (มีหัวข้อที่ระบุไว้)" : ""}
+            <div className="mt-auto grid gap-3 border-t border-separator bg-surface-secondary/50 p-4">
+              {isBusy ? <Spinner label={status || "กำลังเปรียบเทียบ…"} className="min-w-0 truncate" /> :
+                <span role="status" className="text-sm text-muted">
+                  {ready ? "พร้อมตรวจ · ระบบอ่านไฟล์ในเครื่องนี้เท่านั้น" : `เลือกไฟล์ให้ครบทั้งสองฝั่งก่อนเริ่มตรวจ (${Number(Boolean(mainFile)) + Number(Boolean(otherFile))}/2)`}
+                </span>}
+              <Button type="button" size="lg" fullWidth isDisabled={!ready} isPending={isBusy}
+                variant="primary" onPress={this.run} className="font-medium">
+                {isBusy ? <><Spinner size="sm" /> กำลังเปรียบเทียบ…</> : "เปรียบเทียบ"}
               </Button>
-              {showAdvanced && <TextArea label="หัวข้อ SI ที่ต้องการให้ระบบค้นหา"
-                description="ใช้เมื่อระบบหาหัวข้อใน SI ไม่เจอ · หนึ่งหัวข้อต่อบรรทัด ชื่อใกล้เคียงกันได้ · ปกติเว้นว่างไว้"
-                value={expectedHeadingsText} rows={3} isDisabled={isBusy}
-                onChange={value => this.setState({ expectedHeadingsText: value, siBlResult: null })}
-                placeholder={"เช่น MARKS\nDESCRIPTION\nWEIGHT"} />}
             </div>
-          </div>
+          </aside>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-separator bg-surface-secondary/50 px-5 py-3.5 sm:px-6">
-            <span role="status" className="min-w-0 flex-1 truncate text-sm text-muted">
-              {status || (!mainFile || !otherFile ? "เลือกไฟล์ให้ครบทั้งสองฝั่งก่อนเริ่มตรวจ" : "พร้อมตรวจ · ระบบอ่านไฟล์ในเครื่องนี้เท่านั้น")}
-            </span>
-            <Button type="button" isDisabled={!mainFile || !otherFile || isBusy}
-              variant="primary" onPress={this.run} className="min-w-36 font-medium">
-              {isBusy ? "กำลังเปรียบเทียบ…" : "เปรียบเทียบ"}
+          <div className="relative grid min-h-0 md:grid-cols-2">
+            <div className="flex min-h-0 flex-col border-b border-separator md:border-b-0 md:border-r">
+              <FilePicker paneTag="SI" disabled={isBusy} file={mainFile} label="ต้นฉบับ" hint="SI หรือ BL ที่ยืนยันแล้ว" onChange={this.setMainFile} />
+            </div>
+            <div className="flex min-h-0 flex-col">
+              <FilePicker paneTag="BL" disabled={isBusy} file={otherFile} label="BL ที่ต้องการตรวจ" hint="ไฟล์ที่จะถูกตรวจ" onChange={this.setOtherFile} />
+            </div>
+            <Button type="button" variant="outline" isIconOnly
+              aria-label="สลับไฟล์ซ้ายและขวา"
+              isDisabled={isBusy || (!mainFile && !otherFile)} onPress={this.swapFiles}
+              className="absolute left-1/2 top-1/2 z-10 hidden size-11 min-w-0 -translate-x-1/2 -translate-y-1/2 rounded-full bg-surface text-muted shadow-[var(--overlay-shadow)] hover:text-foreground md:flex">
+              <ArrowLeftRight size={18} aria-hidden="true" />
             </Button>
           </div>
         </div>
-      </section>}
-
-      {showResult && siBlResult && mainFile && otherFile && <SiBlWorkspace result={siBlResult} siFile={mainFile} blFile={otherFile}
-        onDownload={this.downloadReport} onToggleReviewed={this.toggleReviewed}
-        context={<>
-          {siBlResult.referenceKind === "BL" ? "เทียบ BL ต้นฉบับกับ BL ที่ตรวจ" : "เทียบ SI กับ BL"}{" · "}
-          {siBlResult.profile ? <>ใช้รายการตรวจของ <span className="font-semibold text-foreground">{siBlResult.profile.name}</span>
-            {siBlResult.profile.source === "detected" ? " (ระบบหาเจอจาก SI)" : " (เลือกเอง)"}</> :
-            customerSelection === "auto" && profiles.length ? "ไม่พบลูกค้าที่ตรงกับ SI จึงตรวจทุกหัวข้อ" : "ตรวจทุกหัวข้อ"}
-        </>} />}
+      </section>
     </main>;
   }
 }

@@ -3,7 +3,7 @@
 import { Component, createRef } from "react";
 import { CloudUpload, FileText } from "lucide-react";
 
-import { Button, FileInput, Toast } from "@/components/ui";
+import { Button, Chip, FileInput, Toast } from "@/components/ui";
 import type { FilePickerProps, FilePickerState } from "@/core/models/compare/filePicker.model";
 import { PdfFileSelectionService } from "@/core/services/compare/pdfFileSelection.service";
 
@@ -59,9 +59,44 @@ export class FilePicker extends Component<FilePickerProps, FilePickerState> {
     return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
 
-  render() {
+  private renderPane(tag: string) {
     const { label, hint, file, disabled } = this.props;
     const { dragging } = this.state;
+    return <section className="flex min-h-[22rem] min-w-0 flex-1 flex-col" aria-label={label}>
+      <h2 className="flex min-h-11 items-center gap-2 border-b border-separator bg-surface px-3 text-sm font-medium text-foreground">
+        <Chip size="sm" variant="soft" className="font-semibold">{tag}</Chip>
+        {label}{hint && <span className="truncate text-xs font-normal text-muted">· {hint}</span>}
+      </h2>
+      <div className="flex min-h-0 flex-1 bg-surface-tertiary/70 p-4 sm:p-6" onDragEnter={this.dragEnter} onDragOver={this.dragOver}
+        onDragLeave={this.dragLeave} onDrop={this.dropFile}>
+        <FileInput inputRef={this.inputRef} accept="application/pdf" disabled={disabled}
+          tabIndex={-1} aria-label={label} className="sr-only"
+          onChange={event => this.acceptFile(event.target.files?.[0] ?? null)} />
+        <Button type="button" variant="outline" isDisabled={disabled} onPress={this.chooseFile}
+          className={`flex h-auto w-full min-w-0 flex-1 flex-col items-center justify-center gap-5 rounded-2xl border-2 border-dashed px-6 text-center font-normal shadow-none transition-colors ${dragging
+            ? "border-accent bg-accent-soft"
+            : file ? "border-solid border-accent/40 bg-surface hover:bg-surface-secondary/60"
+              : "border-field-border-hover bg-surface hover:border-accent/60 hover:bg-accent-soft/30"}`}>
+          <span aria-hidden="true" className={`grid size-20 place-items-center rounded-2xl ${file || dragging
+            ? "bg-accent-soft text-accent" : "border border-separator bg-surface-secondary text-muted"}`}>
+            {file ? <FileText strokeWidth={1.5} className="size-9" /> : <CloudUpload strokeWidth={1.5} className="size-9" />}
+          </span>
+          {file ? <span className="grid max-w-full gap-1">
+            <span className="block max-w-full truncate text-lg font-semibold text-foreground">{file.name}</span>
+            <span className="text-sm text-muted">{FilePicker.size(file.size)} · คลิกหรือลากไฟล์ใหม่มาวางเพื่อเปลี่ยน</span>
+          </span> : <span className="grid gap-1">
+            <span className="text-lg text-foreground"><span className="font-semibold text-accent">คลิกเพื่อเลือกไฟล์</span> หรือลากมาวางตรงนี้</span>
+            <span className="text-sm text-muted">PDF เท่านั้น · ระบบอ่านไฟล์ในเครื่องนี้</span>
+          </span>}
+        </Button>
+      </div>
+    </section>;
+  }
+
+  render() {
+    const { label, hint, file, disabled, paneTag } = this.props;
+    const { dragging } = this.state;
+    if (paneTag) return this.renderPane(paneTag);
 
     return <section className="min-w-0 flex-1" aria-label={label}>
       <h2 className="mb-2 flex items-baseline gap-2 text-sm font-medium text-foreground">

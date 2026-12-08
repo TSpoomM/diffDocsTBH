@@ -53,6 +53,8 @@ describe("scanned Evergreen OBL", () => {
       gross: "matched", packages: "matched", onboardNotation: "matched", marks: "matched",
       description: "matched", // the "*" e-mail lines belong to the party boxes, where "@" read as a letter is an OCR slip
       "phrase-0": "matched",
+      // The BL's own checks run whatever the profile lists, and pass on the scan too.
+      vesselConsistency: "matched", containerNumbers: "matched", containerTotals: "matched",
     });
     expect(result.notify.note).toContain("OCR");
   });

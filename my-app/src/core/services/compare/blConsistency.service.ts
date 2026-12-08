@@ -14,7 +14,9 @@ export type ReferenceTotals = { name: string; packages: { value: number; located
   gross: { value: number; located: Located[] } | null };
 
 export type ContainerLine = { number: string; packages: number | null; gross: number | null; cbm: number | null;
-  run: TextRun; located: Located[] };
+  run: TextRun; located: Located[];
+  /** Where each figure sits on the line, so the check can mark the numbers it added up. */
+  spots: { packages: Located[]; gross: Located[]; cbm: Located[] } };
 
 /** ISO 6346: owner code (3 letters + U/J/Z), 6-digit serial, check digit. Spaces inside are allowed. */
 const CONTAINER = /\b([A-Z]{3}[UJZ])\s?(\d{6})\s?(\d)\b/;
@@ -135,8 +137,12 @@ export class BlConsistencyService {
       const packages = rest.match(PACKAGES);
       const cbm = [...rest.matchAll(CBM)][0];
       const value = (text: string | undefined) => text === undefined ? null : parseFloat(text.replace(/,/g, ""));
+      const offset = match.index + match[0].length;
+      const spot = (hit: RegExpMatchArray | undefined, text: string | undefined) => hit?.index === undefined || !text ? [] :
+        DocLayoutService.locate(run, offset + hit.index, offset + hit.index + text.length);
       found.set(number, { number, run, packages: value(packages?.[1].match(/^[\d,]+/)?.[0]), gross: value(gross[1]),
-        cbm: value(cbm?.[1]), located: DocLayoutService.locate(run, match.index, match.index + match[0].length) });
+        cbm: value(cbm?.[1]), located: DocLayoutService.locate(run, match.index, offset),
+        spots: { packages: spot(packages ?? undefined, packages?.[1]), gross: spot(gross, gross[0]), cbm: spot(cbm, cbm?.[0]) } });
     }
     return [...found.values()];
   }
@@ -186,9 +192,9 @@ export class BlConsistencyService {
       return value && number !== null ? { value: number, located: value.located } : null;
     };
     const metrics = [
-      { label: "จำนวนหีบห่อ", unit: "", pick: (line: ContainerLine) => line.packages, bl: fromField("packages"), si: reference?.packages ?? null },
-      { label: "น้ำหนักรวม", unit: " KGS", pick: (line: ContainerLine) => line.gross, bl: fromField("gross"), si: reference?.gross ?? null },
-      { label: "ปริมาตร", unit: " CBM", pick: (line: ContainerLine) => line.cbm, bl: this.totalCbm(doc, containers), si: null },
+      { label: "จำนวนหีบห่อ", unit: "", key: "packages" as const, pick: (line: ContainerLine) => line.packages, bl: fromField("packages"), si: reference?.packages ?? null },
+      { label: "น้ำหนักรวม", unit: " KGS", key: "gross" as const, pick: (line: ContainerLine) => line.gross, bl: fromField("gross"), si: reference?.gross ?? null },
+      { label: "ปริมาตร", unit: " CBM", key: "cbm" as const, pick: (line: ContainerLine) => line.cbm, bl: this.totalCbm(doc, containers), si: null },
     ].filter(metric => (metric.bl || metric.si) && containers.every(line => metric.pick(line) !== null));
     if (!metrics.length) return [];
     const format = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -207,12 +213,16 @@ export class BlConsistencyService {
       result.si ? `ใน ${refName} ${format(result.si.value)}${result.unit}${result.siOk ? "" : " ✗"}` : "",
     ].filter(Boolean).join(" · ");
     const against = reference ? `ยอดรวมใน BL และใน ${refName}` : "ยอดรวมใน BL";
-    return [BlConsistencyService.check({ id: "containerTotals", label: "น้ำหนัก/จำนวนแต่ละตู้ รวมแล้วเท่ากับยอดรวม", status,
+    const base = { id: "containerTotals", label: "น้ำหนัก/จำนวนแต่ละตู้ รวมแล้วเท่ากับยอดรวม", status,
       expected: `ผลรวมรายตู้ (${containers.length} ตู้) ต้องเท่ากับ${against}: ${results.map(result => result.label).join(", ")}`,
       actual: results.map(line).join(" | "),
       note: wrong.length ? `ยอดไม่ตรงกัน: ${wrong.map(line).join(" | ")}${ocr ? ` · ${OCR_NOTE}` : ""}` : undefined,
-    }, wrong.length ? [...wrong.flatMap(result => result.bl?.located ?? []), ...containers.flatMap(entry => DocLayoutService.locateAll(entry.run))] :
-      results.flatMap(result => result.bl?.located ?? []),
-    results.flatMap(result => result.si?.located ?? []))];
+    };
+    // Mark every figure that was added up, on each container line, beside the totals it was held against,
+    // so a matched check shows its working too. When a sum is off, only that figure's numbers are marked.
+    const shown = wrong.length ? wrong : results;
+    return [BlConsistencyService.check(base,
+      [...shown.flatMap(result => result.bl?.located ?? []), ...shown.flatMap(result => containers.flatMap(entry => entry.spots[result.key]))],
+      shown.flatMap(result => result.si?.located ?? []))];
   }
 }

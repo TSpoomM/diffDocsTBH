@@ -48,8 +48,10 @@ export class BlTextOverlayService {
           const maxWidth = Math.max(4, Math.min(210, width - x - 4));
           const lines = this.wrap(ctx, note.text, maxWidth);
           const textHeight = lines.length * 16;
+          // The white backing hugs the typed text instead of spanning the full wrap width.
+          const textWidth = Math.min(maxWidth, Math.max(...lines.map(line => ctx.measureText(line).width)));
           ctx.fillStyle = "#ffffff";
-          ctx.fillRect(Math.max(0, x - 2), Math.max(0, y - 2), Math.min(width - x + 2, maxWidth + 4),
+          ctx.fillRect(Math.max(0, x - 2), Math.max(0, y - 2), Math.min(width - x + 2, textWidth + 4),
             Math.min(height - y + 2, textHeight + 4));
           ctx.fillStyle = "#b91c1c";
           lines.forEach((line, lineIndex) => ctx.fillText(line, x, y + lineIndex * 16));

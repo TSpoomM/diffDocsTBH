@@ -6,8 +6,8 @@ import type { PdfFrameProps, PdfFrameState, PdfHighlight, PdfNoteDrag } from "@/
 import type { SiBlStatus } from "@/core/models/compare/siBl.model";
 import { BlTextOverlayService } from "@/core/services/compare/blTextOverlay.service";
 import { Component, createRef } from "react";
-import { ChevronLeft, ChevronRight, Download, Maximize2, Minus, Plus, Type } from "lucide-react";
-import { Button, Select, Toast } from "@/components/ui";
+import { ChevronLeft, ChevronRight, Download, FileText, Maximize2, Minus, Plus, Type } from "lucide-react";
+import { Alert, Button, Chip, Select, Separator, Spinner, Toast, ToggleButton, Toolbar, Tooltip } from "@/components/ui";
 
 export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
   private static readonly ZOOM_LEVELS = [50, 75, 100, 125, 150, 200, 250, 300];
@@ -115,7 +115,8 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
       const page = await document.getPage(this.state.page);
       if (!this.mounted || id !== this.renderId) return;
       const base = page.getViewport({ scale: 1 });
-      const displayWidth = Math.max(1, area.clientWidth - 16) * this.state.zoomPercent / 100;
+      const padding = parseFloat(getComputedStyle(area).paddingLeft) + parseFloat(getComputedStyle(area).paddingRight);
+      const displayWidth = Math.max(1, area.clientWidth - padding) * this.state.zoomPercent / 100;
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const viewport = page.getViewport({ scale: displayWidth / base.width * ratio });
       canvas.width = Math.ceil(viewport.width);
@@ -267,17 +268,16 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
     // Two checks on one spot (PENANG is both port of loading and place of receipt) get rings one inside the other.
     const ringCount = new Map<string, number>();
     const badged = new Set<string>();
-    return <section className="flex min-w-0 flex-col gap-2" aria-label={`${title} PDF`}>
-      <div role="toolbar" aria-label={`${title} เครื่องมือ PDF`}
-        className="panel flex flex-wrap items-center gap-1 px-2 py-1.5">
-        <span className="rounded-md bg-surface-secondary px-2 py-0.5 text-xs font-semibold text-foreground ring-1 ring-separator">{this.props.badge ?? title}</span>
-        <span className="min-w-0 max-w-[14rem] flex-1 truncate px-1 text-xs text-muted" title={file.name}>{file.name}</span>
+    return <section className="flex min-h-[75vh] min-w-0 flex-col border-b border-separator xl:min-h-0 xl:border-b-0 xl:border-r" aria-label={`${title} PDF`}>
+      <Toolbar aria-label={`${title} เครื่องมือ PDF`}
+        className="flex min-h-11 flex-wrap items-center gap-1 border-b border-separator bg-surface px-2 py-1">
+        <Chip variant="secondary" className="mr-1 font-semibold">{this.props.badge ?? title}</Chip>
         <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} หน้าก่อนหน้า`}
           isDisabled={page <= 1 || !totalPages} onPress={() => this.turnPage(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
         <span className="text-xs tabular-nums text-muted" aria-live="polite">หน้า {page}/{totalPages || "…"}</span>
         <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} หน้าถัดไป`}
           isDisabled={!totalPages || page >= totalPages} onPress={() => this.turnPage(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
-        <span className="mx-1 h-5 border-l border-separator" aria-hidden="true" />
+        <Separator orientation="vertical" className="mx-1 h-5" />
         <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} ซูมออก`}
           isDisabled={zoomPercent <= PdfFrame.ZOOM_LEVELS[0] || !totalPages}
           onPress={() => this.stepZoom(-1)}><Minus size={16} aria-hidden="true" /></Button>
@@ -291,21 +291,24 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
         <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} พอดีความกว้าง`}
           isDisabled={!totalPages} onPress={() => this.setZoom(100)}><Maximize2 size={14} aria-hidden="true" /></Button>
         {this.props.editable && <>
-          <span className="mx-1 h-5 border-l border-separator" aria-hidden="true" />
-          <Button variant={adding ? "primary" : "ghost"} size="sm" aria-label="เพิ่มข้อความบน BL"
-            aria-pressed={adding} isDisabled={!totalPages} className="text-xs"
-            onPress={() => this.setState(state => ({ adding: !state.adding, editingId: null }))}>
+          <Separator orientation="vertical" className="mx-1 h-5" />
+          <ToggleButton aria-label="เพิ่มข้อความบน BL" isSelected={adding} isDisabled={!totalPages} className="text-xs"
+            onChange={selected => this.setState({ adding: selected, editingId: null })}>
             <Type size={15} aria-hidden="true" /> เพิ่มข้อความ
-          </Button>
+          </ToggleButton>
           <Button variant="ghost" size="sm" aria-label="ดาวน์โหลด BL พร้อมข้อความ" className="text-xs"
             isDisabled={!this.state.notes.some(note => note.text.trim()) || this.state.exporting}
             onPress={() => { void this.exportBl(); }}>
-            <Download size={15} aria-hidden="true" /> {this.state.exporting ? "กำลังบันทึก…" : "ดาวน์โหลด"}
+            {this.state.exporting ? <Spinner size="sm" /> : <Download size={15} aria-hidden="true" />} {this.state.exporting ? "กำลังบันทึก…" : "ดาวน์โหลด"}
           </Button>
         </>}
-      </div>
+      </Toolbar>
       <div ref={this.pageAreaRef}
-        className="relative h-[calc(100vh-15rem)] min-h-[28rem] min-w-0 overflow-auto rounded-xl border border-separator bg-surface-tertiary/60 p-4">
+        className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-surface-tertiary/70 px-4 pb-6 pt-3">
+        <Tooltip content={file.name} placement="bottom" triggerClassName="mx-auto mb-3 flex w-fit max-w-full items-center gap-1.5 rounded px-1 outline-none focus-visible:ring-2 focus-visible:ring-focus">
+          <FileText size={14} aria-hidden="true" className="shrink-0 text-red-600" />
+          <span className="truncate text-xs text-muted">{file.name}</span>
+        </Tooltip>
         <div onClick={this.addNote} className={`relative mx-auto w-max ${adding ? "cursor-crosshair" : ""}`}>
           <canvas ref={this.canvasRef} aria-label={`${title} หน้า ${page}`} className="block rounded-sm bg-white shadow-md" />
           {shown.map(highlight => {
@@ -349,9 +352,10 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
             const scale = this.state.pageScale;
             const sharedStyle = {
               left: `${note.x * 100}%`, top: `${note.y * 100}%`,
-              width: `${210 * scale}px`, fontSize: `${12 * scale}px`,
-              lineHeight: `${16 * scale}px`,
+              fontSize: `${12 * scale}px`, lineHeight: `${16 * scale}px`,
             };
+            // Shown text hugs what was typed and wraps at the same 210pt the PDF export uses.
+            const textStyle = { ...sharedStyle, width: "max-content", maxWidth: `${210 * scale}px` };
             return this.state.editingId === note.id ?
               <textarea key={note.id} ref={this.editorRef} aria-label="แก้ไขข้อความที่เพิ่มบน BL"
                 value={note.text} onChange={event => this.changeNote(note.id, event.target.value)}
@@ -362,17 +366,17 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
                 onClick={event => event.stopPropagation()}
                 placeholder="พิมพ์ข้อความ…"
                 className="absolute z-40 min-h-12 resize-y rounded border-2 border-blue-600 bg-white p-1 text-red-700 shadow"
-                style={sharedStyle} /> :
+                style={{ ...sharedStyle, width: `${210 * scale}px` }} /> :
               <button key={note.id} type="button" aria-label={`ข้อความบน BL: ${note.text}. คลิกเพื่อแก้ไข ลากเพื่อย้าย`}
                 onPointerDown={event => this.startDrag(event, note)}
                 onPointerMove={this.moveDrag} onPointerUp={this.endDrag} onPointerCancel={() => { this.drag = null; }}
                 onClick={event => event.stopPropagation()}
                 className={`absolute z-40 whitespace-pre-wrap break-all rounded-sm bg-white px-0.5 text-left text-red-700 ${adding ? "pointer-events-none" : "cursor-move"}`}
-                style={{ ...sharedStyle, touchAction: "none" }}>{note.text}</button>;
+                style={{ ...textStyle, touchAction: "none" }}>{note.text}</button>;
           })}
         </div>
-        {loading && <p role="status" className="absolute inset-x-3 top-3 rounded-lg bg-surface/90 p-2 text-center text-sm">กำลังเปิด PDF…</p>}
-        {error && <p className="absolute inset-x-3 top-3 rounded-lg bg-surface p-2 text-center text-sm text-muted">{error}</p>}
+        {loading && <div className="absolute inset-x-3 top-3 flex justify-center rounded-lg bg-surface/90 p-2"><Spinner label="กำลังเปิด PDF…" /></div>}
+        {error && <Alert status="danger" className="absolute inset-x-3 top-3">{error}</Alert>}
         {adding && !loading && <p className="pointer-events-none sticky bottom-0 z-40 mx-auto mt-2 w-max rounded-lg bg-zinc-900/85 px-3 py-1.5 text-center text-xs text-white">คลิกตำแหน่งบน BL เพื่อเพิ่มข้อความ</p>}
       </div>
     </section>;

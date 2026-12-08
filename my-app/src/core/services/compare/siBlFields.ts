@@ -67,6 +67,13 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
     ] } },
 ];
 
+/**
+ * Checks of the BL against itself (vessel named the same everywhere, valid container numbers, container
+ * lines adding up to the totals). They don't depend on the customer, so they run on every comparison
+ * whatever a customer profile lists; profiles made before these existed would otherwise never run them.
+ */
+export const ALWAYS_ON_CHECKS: readonly string[] = ["vesselConsistency", "containerNumbers", "containerTotals"];
+
 /** Every check a customer profile can switch on, in the order results are shown. */
 export const SI_BL_CHECK_OPTIONS: { id: string; label: string }[] = [
   ...SI_BL_FIELDS.map(field => ({ id: field.id, label: field.label })),

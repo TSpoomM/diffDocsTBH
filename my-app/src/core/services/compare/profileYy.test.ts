@@ -104,6 +104,15 @@ describe("YY check list on YY.156", () => {
     expect(notation.siRects ?? []).toEqual([]);
   });
 
+  it("marks the notation's wording as built by the system, not quoted from the SI", () => {
+    const notation = run(draft1).find(check => check.id === "onboardNotation")!;
+    expect(notation.expected).toMatch(/^SHIPPED ON BOARD BY EVER OATH .* AT PENANG/);
+    expect(notation.expectedFrom).toMatch(/Port of loading/);
+    const phrases = run(draft1).filter(check => check.id.startsWith("phrase-"));
+    expect(phrases.length).toBeGreaterThan(0);
+    expect(phrases.every(check => check.expectedFrom)).toBe(true);
+  });
+
   it("finds nothing red or amber on the approved draft 2 or the issued OBL", () => {
     expect(ids(draft2, "conflict", "missing")).toEqual([]);
     expect(ids(obl, "conflict", "missing")).toEqual([]);

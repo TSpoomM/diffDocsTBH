@@ -1,8 +1,8 @@
 "use client";
 
 import { Component, type FormEvent } from "react";
-import { RefreshCw } from "lucide-react";
-import { Autocomplete, Button, Card, Chip, Modal, Select, Toast } from "@/components/ui";
+import { RefreshCw, ShieldUser } from "lucide-react";
+import { Autocomplete, Button, Card, Chip, EmptyState, Form, Modal, Select, Spinner, Table, Toast } from "@/components/ui";
 import { adminApiService } from "@/core/services/client/admin-api.service";
 import { sessionApiService } from "@/core/services/client/session-api.service";
 import type { AdminRole, AdminUser, EmployeeOption } from "@/core/models/admin";
@@ -83,7 +83,7 @@ export default class AdminsPage extends Component<object, AdminPageState> {
 
   render() {
     const { admins, employees, checkingAccess, isSuperAdmin, loading, saving, deletingId, deleteTarget, selectedFsId, role } = this.state;
-    if (checkingAccess) return <main className="mx-auto max-w-5xl px-4 py-10 text-sm text-muted sm:px-6">กำลังตรวจสอบสิทธิ์...</main>;
+    if (checkingAccess) return <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6"><Spinner label="กำลังตรวจสอบสิทธิ์..." /></main>;
     if (!isSuperAdmin) return <main className="mx-auto max-w-5xl px-4 py-10 text-sm text-muted sm:px-6">เฉพาะ Super Admin เท่านั้น</main>;
 
     return (
@@ -99,7 +99,7 @@ export default class AdminsPage extends Component<object, AdminPageState> {
         </header>
 
         <Card>
-          <form onSubmit={this.submit} className="grid gap-4 sm:grid-cols-[1fr_12rem_auto] sm:items-end">
+          <Form onSubmit={this.submit} className="grid gap-4 sm:grid-cols-[1fr_12rem_auto] sm:items-end">
             <Autocomplete
               isRequired
               isDisabled={saving}
@@ -117,24 +117,24 @@ export default class AdminsPage extends Component<object, AdminPageState> {
               options={[{ id: "admin", label: "admin" }, { id: "super_admin", label: "super_admin" }]}
               onSelectionChange={(key) => { if (key === "admin" || key === "super_admin") this.setState({ role: key }); }}
             />
-            <Button type="submit" isDisabled={saving || !selectedFsId} variant="primary">{saving ? "กำลังบันทึก..." : "บันทึก"}</Button>
-          </form>
+            <Button type="submit" isDisabled={!selectedFsId} isPending={saving} variant="primary">{saving ? <><Spinner size="sm" /> กำลังบันทึก...</> : "บันทึก"}</Button>
+          </Form>
         </Card>
 
-        <Card className="overflow-x-auto !p-0" contentClassName="!p-0">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-separator bg-surface-secondary/60 text-xs font-medium text-muted"><tr><th className="px-4 py-2.5 font-medium">พนักงาน</th><th className="px-4 py-2.5 font-medium">รหัส</th><th className="px-4 py-2.5 font-medium">สิทธิ์</th><th className="px-4 py-2.5 font-medium">วันที่เพิ่ม</th><th className="px-4 py-2.5"><span className="sr-only">จัดการ</span></th></tr></thead>
-            <tbody>
-              {loading ? <tr><td className="px-4 py-8 text-center text-muted" colSpan={5}>กำลังโหลด...</td></tr> : admins.length === 0 ? <tr><td className="px-4 py-8 text-center text-muted" colSpan={5}>ไม่พบรายชื่อ admin</td></tr> : admins.map((admin) => (
-                <tr key={admin.idUser} className="border-t border-separator transition-colors first:border-t-0 hover:bg-surface-secondary/50">
-                  <td className="px-4 py-3 font-medium">{admin.name}</td><td className="px-4 py-3 font-mono text-xs text-muted">{admin.fsId}</td>
-                  <td className="px-4 py-3"><Chip variant="soft" color={admin.role === "super_admin" ? "accent" : "default"}>{admin.role}</Chip></td>
-                  <td className="px-4 py-3 tabular-nums text-muted">{admin.createdDate || "-"}</td>
-                  <td className="px-4 py-3 text-right"><Button type="button" size="sm" isDisabled={deletingId !== null} onPress={() => this.setState({ deleteTarget: admin })} variant="danger-soft">{deletingId === admin.idUser ? "กำลังลบ..." : "ลบ"}</Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <Card className="overflow-hidden !p-0" contentClassName="!p-0">
+          <Table<AdminUser> aria-label="รายชื่อ admin" items={loading ? [] : admins} getKey={admin => admin.idUser}
+            emptyContent={loading ? <div className="flex justify-center py-8"><Spinner label="กำลังโหลด..." /></div> :
+              <EmptyState icon={<ShieldUser size={20} strokeWidth={1.75} />} title="ไม่พบรายชื่อ admin" description="เพิ่มพนักงานจากฟอร์มด้านบน" />}
+            columns={[
+              { id: "name", label: "พนักงาน", isRowHeader: true, className: "font-medium", render: admin => admin.name },
+              { id: "fsId", label: "รหัส", className: "font-mono text-xs text-muted", render: admin => admin.fsId },
+              { id: "role", label: "สิทธิ์", render: admin => <Chip variant="soft" color={admin.role === "super_admin" ? "accent" : "default"}>{admin.role}</Chip> },
+              { id: "createdDate", label: "วันที่เพิ่ม", className: "tabular-nums text-muted", render: admin => admin.createdDate || "-" },
+              { id: "actions", label: "จัดการ", hideHeader: true, className: "text-right", render: admin =>
+                <Button type="button" size="sm" isDisabled={deletingId !== null} onPress={() => this.setState({ deleteTarget: admin })} variant="danger-soft">
+                  {deletingId === admin.idUser ? "กำลังลบ..." : "ลบ"}
+                </Button> },
+            ]} />
         </Card>
         <Modal
           isOpen={deleteTarget !== null}

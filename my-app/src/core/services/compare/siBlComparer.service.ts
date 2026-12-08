@@ -8,7 +8,7 @@ import { ContinuationService } from "./continuation.service";
 import { PhrasePattern } from "./phrasePattern";
 import { DocLayoutService } from "./docLayout.service";
 import { ExactTextService } from "./exactText.service";
-import { SI_BL_FIELDS } from "./siBlFields";
+import { ALWAYS_ON_CHECKS, SI_BL_FIELDS } from "./siBlFields";
 import { SiFieldExtractorService, type SiDocument, type SiGoodsSection } from "./siFieldExtractor.service";
 import { SiBlValueService, type DiffOp } from "./siBlValue.service";
 
@@ -26,6 +26,9 @@ type Reference = { name: string; field: (field: SiBlFieldDef) => FieldValue | nu
  * into headings and the content under them; the BL is the reference and each
  * SI value is checked against the BL box with the same meaning.
  */
+/** Where the expected text of a customer list's own rules comes from. */
+const PROFILE_RULE = "รายการตรวจของลูกค้า";
+
 export class SiBlComparerService {
   private readonly siReader = new SiFieldExtractorService();
   private readonly blReader = new BlFieldExtractorService();
@@ -166,7 +169,7 @@ export class SiBlComparerService {
       return !valueBeside && (!next || heading.test(next.text.trim()));
     }));
     return blanks.map((segment, index) => SiBlComparerService.check({
-      id: `blank-${index}`, label: "หัวข้อที่ไม่มีข้อมูลใน BL", expected: `${segment.text.trim()} (ต้องมีข้อมูล)`,
+      id: `blank-${index}`, label: "หัวข้อที่ไม่มีข้อมูลใน BL", expected: `${segment.text.trim()} (ต้องมีข้อมูล)`, expectedFrom: "กฎของระบบ",
       actual: segment.text.trim(), status: "missing",
       note: `ใน BL หัวข้อ ${segment.text.trim().replace(/:$/, "")} ไม่มีข้อมูลตามหลัง โปรดตรวจว่าต้องใส่ค่าหรือไม่`,
     }, 1, { si: [], bl: DocLayoutService.locateAll(segment.run) }));
@@ -183,10 +186,12 @@ export class SiBlComparerService {
     const siVessel = ref.field(field("vessel"));
     const siPort = ref.field(field("loading"));
     if (!siVessel || !siPort) return [];
+    // The SI has no such line: it is put together from the SI's vessel and port of loading.
     const expected = `SHIPPED ON BOARD BY ${siVessel.run.text.trim()} AT ${siPort.run.text.trim()}`;
+    const expectedFrom = `ระบบประกอบจากชื่อเรือและ Port of loading ใน${ref.name}`;
     const found = this.blReader.shippedOnBoard(blDoc);
     if (!found) {
-      return required ? [SiBlComparerService.check({ id, label, expected, actual: "", status: "missing",
+      return required ? [SiBlComparerService.check({ id, label, expected, expectedFrom, actual: "", status: "missing",
         note: "ไม่พบข้อความ SHIPPED ON BOARD BY ... AT ... ใน BL" }, siVessel.page, { si: [], bl: [] })] : [];
     }
     const ocr = SiBlComparerService.isOcr(found.vessel.run);
@@ -197,7 +202,7 @@ export class SiBlComparerService {
     const port = SiBlComparerService.diffStatus(portOps, ocr);
     const rank: Record<SiBlStatus, number> = { matched: 0, review: 1, missing: 2, conflict: 3 };
     const status = rank[vesselStatus] >= rank[port.status] ? vesselStatus : port.status;
-    return [SiBlComparerService.check({ id, label, expected, status,
+    return [SiBlComparerService.check({ id, label, expected, expectedFrom, status,
       actual: `SHIPPED ON BOARD BY ${found.vessel.run.text.trim()} AT ${found.port.run.text.trim()}`,
       note: SiBlComparerService.joinNotes(vesselStatus === "conflict" ? `ชื่อเรือ/เที่ยวเรือไม่ตรงกับ${ref.name}` : undefined,
         port.status === "conflict" ? `ท่าเรือต้นทางไม่ตรงกับ${ref.name}` : undefined,
@@ -433,7 +438,7 @@ export class SiBlComparerService {
   private checkPhrases(phrases: string[], blDoc: BlDocument): { checks: SiBlCheck[]; items: LayoutItem[] } {
     const items: LayoutItem[] = [];
     const checks = phrases.map((phrase, index) => {
-      const base = { id: `phrase-${index}`, label: "ข้อความที่ BL ต้องมี", expected: phrase };
+      const base = { id: `phrase-${index}`, label: "ข้อความที่ BL ต้องมี", expected: phrase, expectedFrom: PROFILE_RULE };
       if (PhrasePattern.hasSlots(phrase)) {
         const pattern = this.blReader.findPattern(blDoc, phrase);
         if (pattern) {
@@ -473,7 +478,7 @@ export class SiBlComparerService {
   private checkChecklist(items: ChecklistItem[], blDoc: BlDocument): { checks: SiBlCheck[]; items: LayoutItem[] } {
     const used: LayoutItem[] = [];
     const checks = items.map((item, index) => {
-      const base = { id: `checklist-${index}`, label: item.title, expected: item.title, manual: true };
+      const base = { id: `checklist-${index}`, label: item.title, expected: item.title, expectedFrom: PROFILE_RULE, manual: true };
       if (!item.keywords.length) {
         return SiBlComparerService.check({ ...base, actual: "", status: "review", note: "ข้อนี้ให้คนตรวจทุกครั้ง" }, 1, { si: [], bl: [] });
       }
@@ -502,7 +507,7 @@ export class SiBlComparerService {
     return rules.map((rule, index) => {
       const field = rule.field ? SI_BL_FIELDS.find(candidate => candidate.id === rule.field) : undefined;
       const where = field ? `ในช่อง ${field.label}` : "ใน BL";
-      const base = { id: `forbidden-${index}`, label: "ข้อความที่ BL ห้ามมี", expected: `ห้ามมี "${rule.phrase}" ${where}` };
+      const base = { id: `forbidden-${index}`, label: "ข้อความที่ BL ห้ามมี", expected: `ห้ามมี "${rule.phrase}" ${where}`, expectedFrom: PROFILE_RULE };
       const box = field ? this.blReader.field(blDoc, field) : null;
       if (field && !box?.run.text.trim()) {
         return SiBlComparerService.check({ ...base, actual: "", status: "review",
@@ -642,7 +647,7 @@ export class SiBlComparerService {
       ...(enabled("onboardNotation") ? this.checkOnboardNotation(ref, blDoc, Boolean(profile)) : []),
       ...goods,
       ...(enabled("blankFields") ? this.checkBlankFields(blDoc) : []),
-      ...this.checkBlConsistency(blDoc, enabled, this.referenceTotals(ref)),
+      ...this.checkBlConsistency(blDoc, id => ALWAYS_ON_CHECKS.includes(id) || enabled(id), this.referenceTotals(ref)),
       ...phrases.checks,
       ...checklist.checks,
       ...this.checkForbidden(profile?.forbiddenPhrases ?? [], blDoc),

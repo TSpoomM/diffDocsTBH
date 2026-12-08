@@ -79,6 +79,27 @@ describe("a BL checked against itself", () => {
     expect(check.note).not.toContain("หีบห่อ");
   });
 
+  it("marks each container's figures when the totals add up, so the check shows what it added", () => {
+    const lines = new BlConsistencyService().containers(new BlFieldExtractorService().read(pages(confirmed)));
+    expect(lines.every(line => line.spots.packages.length && line.spots.gross.length && line.spots.cbm.length)).toBe(true);
+    const check = checks(pages(confirmed)).containerTotals;
+    expect(check.status).toBe("matched");
+    // 10 containers x (packages, gross, cbm), plus the BL's own totals.
+    expect(check.blRects?.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it("runs on every comparison, even for a customer profile that doesn't list it", () => {
+    const result = new SiBlComparerService().compare(pages(confirmed), pages(confirmed), { checks: ["shipper"], requiredPhrases: [] });
+    expect(result.checks.map(check => check.id)).toEqual(expect.arrayContaining(["vesselConsistency", "containerNumbers", "containerTotals"]));
+  });
+
+  it("marks only the package counts when just those don't add up", () => {
+    const check = checks(edit(confirmed, ONE_LINE, ONE_LINE.replace("16 SHRINK", "15 SHRINK"))).containerTotals;
+    const lines = new BlConsistencyService().containers(new BlFieldExtractorService().read(pages(confirmed)));
+    const packageSpots = lines.reduce((sum, line) => sum + line.spots.packages.length, 0);
+    expect(check.blRects!.length).toBeLessThan(packageSpots + 10);
+  });
+
   it("flags container package counts that don't add up to the BL total", () => {
     const check = checks(edit(confirmed, ONE_LINE, ONE_LINE.replace("16 SHRINK", "15 SHRINK"))).containerTotals;
     expect(check.status).toBe("conflict");
