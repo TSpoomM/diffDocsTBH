@@ -21,8 +21,6 @@ const edit = (json: unknown, from: string, to: string) => {
 
 /** What the shipping team checks on this customer's Evergreen BLs (the boxes they circle). */
 const haohua: CompareProfile = {
-  checks: ["shipper", "consignee", "notify", "receipt", "vessel", "loading", "discharge", "delivery",
-    "gross", "packages", "onboardNotation", "marks", "description"],
   requiredPhrases: ["14 DAYS FREE DEMURRAGE AND 14 DAYS FREE DETENTION AT DESTINATION"],
 };
 const run = (si: OcrPageModel[], profile = haohua) =>
@@ -53,7 +51,8 @@ describe("scanned Evergreen OBL", () => {
       gross: "matched", packages: "matched", onboardNotation: "matched", marks: "matched",
       description: "matched", // the "*" e-mail lines belong to the party boxes, where "@" read as a letter is an OCR slip
       "phrase-0": "matched",
-      // The BL's own checks run whatever the profile lists, and pass on the scan too.
+      // Every check runs for a customer too (the profile only adds rules), and these pass on the scan.
+      booking: "matched", freight: "matched", net: "matched", onboard: "matched", originals: "matched",
       vesselConsistency: "matched", containerNumbers: "matched", containerTotals: "matched",
     });
     expect(result.notify.note).toContain("OCR");

@@ -4,7 +4,7 @@ import type { SiBlResult } from "@/core/models/compare/siBl.model";
 export class SiBlReportService {
   toMarkdown(result: SiBlResult, names: ComparedNames): string {
     const lines = ["# SI → BL comparison", "", `- SI: ${names.main}`, `- BL: ${names.other}`,
-      ...(result.profile ? [`- Customer check list: ${result.profile.name} (${result.profile.source})`] : []), ""];
+      ...(result.rules?.length ? [`- Extra rules: ${result.rules.join("; ")}`] : []), ""];
     for (const check of result.checks) {
       const tick = check.manual ? (check.reviewed ? " [x] ตรวจแล้ว" : " [ ] ยังไม่ได้ตรวจ") : "";
       lines.push(`- **${check.label} — ${check.status}**${tick}: ` +

@@ -1,10 +1,9 @@
-import { FlaskConical, ListChecks, ScanSearch } from "lucide-react";
+import { FlaskConical, ScanSearch } from "lucide-react";
 
 export type LanguageMode = "th" | "en";
 
 export const navIcons = {
   "/compare": ScanSearch,
-  "/customers": ListChecks,
   "/sandbox": FlaskConical,
 };
 
@@ -12,10 +11,6 @@ export const navLabels: Record<string, Record<LanguageMode, string>> = {
   "/compare": {
     th: "เปรียบเทียบเอกสาร",
     en: "Compare",
-  },
-  "/customers": {
-    th: "รายการตรวจตามลูกค้า",
-    en: "Customers",
   },
   "/sandbox": {
     th: "ทดลอง",

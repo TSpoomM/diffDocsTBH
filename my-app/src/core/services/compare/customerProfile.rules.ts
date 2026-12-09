@@ -45,8 +45,8 @@ export class CustomerProfileRules {
     return unique;
   }
 
-  /** Methods for the checks that run; "auto" is left out since it is the default. */
-  private static methods(value: unknown, checks: string[]): Record<string, CheckMethod> {
+  /** A customer's own way for some checks ("off" skips one); "auto" is left out since it is the default. */
+  private static methods(value: unknown): Record<string, CheckMethod> {
     if (value === undefined || value === null) return {};
     if (typeof value !== "object" || Array.isArray(value)) throw new InvalidCustomerProfileError("วิธีตรวจไม่ถูกต้อง");
     const methods: Record<string, CheckMethod> = {};
@@ -55,7 +55,7 @@ export class CustomerProfileRules {
       if (!SI_BL_CHECK_OPTIONS.some(option => option.id === checkId) || !allowed.includes(method as CheckMethod)) {
         throw new InvalidCustomerProfileError(`วิธีตรวจของหัวข้อ ${checkId} ไม่ถูกต้อง`);
       }
-      if (method !== "auto" && checks.includes(checkId)) methods[checkId] = method as CheckMethod;
+      if (method !== "auto") methods[checkId] = method as CheckMethod;
     }
     return methods;
   }
@@ -146,14 +146,15 @@ export class CustomerProfileRules {
     const known = new Set(SI_BL_CHECK_OPTIONS.map(option => option.id));
     const checks = CustomerProfileRules.textList(input.checks, "รายการตรวจ");
     if (checks.some(check => !known.has(check))) throw new InvalidCustomerProfileError("มีรายการตรวจที่ระบบไม่รู้จัก");
-    if (!checks.length) throw new InvalidCustomerProfileError("กรุณาเลือกอย่างน้อยหนึ่งรายการตรวจ");
-    const ordered = SI_BL_CHECK_OPTIONS.map(option => option.id).filter(check => checks.includes(check));
+    // Every check runs for every customer (a customer skips one with the "off" method), so the stored list,
+    // kept for older records, is always the full one.
+    const ordered = SI_BL_CHECK_OPTIONS.map(option => option.id);
     return {
       ...(typeof id === "number" ? { id } : {}),
       name,
       keywords: CustomerProfileRules.textList(input.keywords, "คำค้นหาลูกค้า"),
       checks: ordered,
-      methods: CustomerProfileRules.methods(input.methods, ordered),
+      methods: CustomerProfileRules.methods(input.methods),
       headingRules: CustomerProfileRules.headingRules(input.headingRules),
       requiredPhrases: CustomerProfileRules.textList(input.requiredPhrases, "ข้อความที่ BL ต้องมี"),
       forbiddenPhrases: CustomerProfileRules.forbiddenList(input.forbiddenPhrases),

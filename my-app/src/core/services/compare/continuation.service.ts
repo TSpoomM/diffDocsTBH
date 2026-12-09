@@ -8,11 +8,29 @@ import type { SiGoodsSection } from "./siFieldExtractor.service";
  * and continues once ("*TAX ID:3801286363 / EMAIL:…" under DESCRIPTION); the carrier may move part
  * of it into the box and number the rest per box: "*" for the consignee, "**" for the notify party
  * (YY.156). Read either way, a box and its continuation are one value, and the continuation lines
- * are not goods.
+ * are not goods. Some carriers use a short tag instead of stars: the notify box ends with "NP>" and the
+ * rest follows a line starting "NP>" in the goods area (ONE, YY.186); the tag itself is not part of the value.
  */
 export class ContinuationService {
-  /** The stars a value ends with ("*", "**"), or null. OCR may read "**" as "*%*": only the stars count. */
+  /** "NP>", "CN>": a tag of one to three capitals and ">", ending a box or starting its continuation. */
+  private static readonly TAG = /^[A-Z]{1,3}>$/;
+
+  /** The tag a text ends with ("… QINGDAO NP>" -> "NP>"), or null. */
+  static trailingTag(text: string): string | null {
+    const last = text.trim().split(/\s+/).at(-1) ?? "";
+    return ContinuationService.TAG.test(last) ? last : null;
+  }
+
+  /** The tag a text starts with ("NP>" -> "NP>"), or null. */
+  static leadingTag(text: string): string | null {
+    const first = text.trim().split(/\s+/)[0] ?? "";
+    return ContinuationService.TAG.test(first) ? first : null;
+  }
+
+  /** The stars ("*", "**") or tag ("NP>") a value ends with, or null. OCR may read "**" as "*%*": only the stars count. */
   static marker(text: string): string | null {
+    const tag = ContinuationService.trailingTag(text);
+    if (tag) return tag;
     const match = text.trim().match(/([*%]*\*)\s*$/);
     return match ? "*".repeat((match[1].match(/\*/g) ?? []).length) : null;
   }
@@ -23,6 +41,8 @@ export class ContinuationService {
    * "** NOT FINAL **"), not a continuation.
    */
   static leading(text: string): string | null {
+    const tag = ContinuationService.leadingTag(text);
+    if (tag) return tag;
     const match = text.trim().match(/^([*%]*\*)(?!\*)/);
     if (!match || ContinuationService.marker(text)) return null;
     return "*".repeat((match[1].match(/\*/g) ?? []).length);
@@ -51,9 +71,35 @@ export class ContinuationService {
     return (same.length ? same : blocks.length === 1 ? blocks : []).flatMap(block => block.lines);
   }
 
-  /** The BL's continuation for one box: the goods lines starting with exactly its stars. */
+  /**
+   * The BL's continuation for one box: the goods lines starting with exactly its stars; for a tag, the
+   * paragraph from the line starting with it ("NP>" then "SHANDONG CHINA", "REGISTRATION NO.: …").
+   */
   static blLines(blocks: Segment[][], marker: string): Segment[] {
+    if (ContinuationService.TAG.test(marker)) {
+      return blocks.flatMap(block => {
+        const start = block.findIndex(segment => ContinuationService.leadingTag(segment.text) === marker);
+        return start < 0 ? [] : block.slice(start);
+      });
+    }
     return blocks.flat().filter(segment => ContinuationService.leading(segment.text) === marker);
+  }
+
+  /**
+   * A continuation printed in another box instead of the goods area: OOCL ends the notify box "SHIBEI **"
+   * and goes on in the ALSO NOTIFY box ("**DISTRICT, QINGDAO…", then TEL, FAX, EMAIL lines). From the
+   * line starting with exactly `marker`, the lines after it in its paragraph, up to one starting another marker
+   * ("*FAX : …" continuing the shipper sits just above in the same box). `own` are the box's own lines.
+   */
+  static boxLines(blocks: Segment[][], marker: string, own: Set<Segment>): Segment[] {
+    if (ContinuationService.TAG.test(marker)) return [];
+    for (const block of blocks) {
+      const start = block.findIndex(segment => !own.has(segment) && ContinuationService.leading(segment.text) === marker);
+      if (start < 0) continue;
+      const end = block.findIndex((segment, index) => index > start && ContinuationService.leading(segment.text) !== null);
+      return block.slice(start, end < 0 ? block.length : end);
+    }
+    return [];
   }
 
   /** True for a line that continues a box rather than describing goods. */
@@ -64,9 +110,18 @@ export class ContinuationService {
   /** The value with its continuation appended, when it ends with a marker and a continuation exists for it. */
   static extend<T extends FieldValue>(value: T, linesFor: (marker: string) => TextRun[]): T {
     const marker = ContinuationService.marker(value.run.text);
-    const continuation = marker ? linesFor(marker) : [];
+    let continuation = marker ? linesFor(marker) : [];
     if (!continuation.length) return value;
-    return { ...value, run: DocLayoutService.joinRuns([value.run, ...continuation]),
+    let run = value.run;
+    if (marker && ContinuationService.TAG.test(marker)) {
+      // The tag only links the two parts: drop it from both.
+      run = DocLayoutService.slice(run, 0, run.text.trimEnd().length - marker.length);
+      continuation = continuation.map(line => {
+        const start = line.text.indexOf(marker);
+        return start < 0 ? line : DocLayoutService.slice(line, start + marker.length, line.text.length);
+      }).filter(line => line.text.trim());
+    }
+    return { ...value, run: DocLayoutService.joinRuns([run, ...continuation]),
       located: [...value.located, ...continuation.flatMap(run => DocLayoutService.locateAll(run))] };
   }
 }

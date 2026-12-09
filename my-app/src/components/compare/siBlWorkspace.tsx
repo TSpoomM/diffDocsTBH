@@ -2,7 +2,7 @@
 
 import { ListBox } from "@heroui/react";
 import { Component, type Key, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, CircleCheck, CircleHelp, CircleX, Download, RotateCcw, ScanSearch, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleCheck, CircleHelp, CircleX, Download, ListChecks, RotateCcw, ScanSearch, X, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { PdfSide } from "@/core/models/compare/pdfViewer.model";
 import type { SiBlCheck, SiBlDiffPart, SiBlResult, SiBlStatus } from "@/core/models/compare/siBl.model";
 import { PdfFrame } from "@/components/compare/pdfFrame";
@@ -24,9 +24,11 @@ type SiBlWorkspaceProps = {
   onToggleReviewed: (id: string) => void;
   /** Back to choosing files. */
   onRestart: () => void;
+  /** The rules of this comparison, changed beside the results (which update as they change). */
+  rules?: { panel: ReactNode; count: number };
 };
 
-type SiBlWorkspaceState = { filter: Filter; query: string; activeCheckId: string | null; activeSource: PdfSide | null; readingOpen: boolean; listWidth: number };
+type SiBlWorkspaceState = { filter: Filter; query: string; activeCheckId: string | null; activeSource: PdfSide | null; readingOpen: boolean; rulesOpen: boolean; listWidth: number };
 
 export const STATUS_TEXT: Record<SiBlStatus, string> = {
   conflict: "ไม่ตรงกัน", missing: "ไม่พบใน BL", review: "ให้คนตรวจ", matched: "ตรงกัน",
@@ -71,7 +73,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     super(props);
     const counts = this.summary.count(props.result);
     const filter: Filter = counts.conflict + counts.missing ? "issues" : counts.review ? "review" : "all";
-    this.state = { filter, query: "", activeCheckId: null, activeSource: null, readingOpen: false, listWidth: LIST_WIDTH.initial };
+    this.state = { filter, query: "", activeCheckId: null, activeSource: null, readingOpen: false, rulesOpen: false, listWidth: LIST_WIDTH.initial };
   }
 
   componentDidMount() {
@@ -296,8 +298,9 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
   }
 
   render() {
-    const { result, siFile, blFile, context, onDownload, onRestart } = this.props;
+    const { result, siFile, blFile, context, onDownload, onRestart, rules } = this.props;
     const { activeCheckId, activeSource, readingOpen } = this.state;
+    const rulesOpen = Boolean(rules && this.state.rulesOpen);
     // The PDFs outline only the checks in the chosen tab (search does not hide outlines).
     // Highlights are built from every check so each one keeps its color across tabs.
     const checks = result.checks;
@@ -314,6 +317,11 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
           {action(<RotateCcw size={19} aria-hidden="true" />, "ตรวจใหม่", onRestart)}
           {action(<Download size={19} aria-hidden="true" />, "ดาวน์โหลดรายงาน", onDownload)}
           {action(<ScanSearch size={19} aria-hidden="true" />, "ระบบอ่านอะไรได้", () => this.setState({ readingOpen: true }))}
+          {rules && <Button variant="ghost" aria-pressed={rulesOpen} onPress={() => this.setState({ rulesOpen: !rulesOpen })}
+            className={`relative h-auto min-w-[4.5rem] flex-col gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium leading-tight hover:text-foreground ${rulesOpen ? "bg-accent-soft text-accent" : "text-muted"}`}>
+            <ListChecks size={19} aria-hidden="true" />กฎการตรวจ
+            <span className="absolute right-1.5 top-0.5 rounded-full bg-accent px-1.5 text-[10px] leading-4 text-white">{rules.count}</span>
+          </Button>}
           <Separator orientation="vertical" className="mx-1 h-10" />
           {action(<ChevronUp size={19} aria-hidden="true" />, "หัวข้อก่อนหน้า", () => this.step(-1), !list.length || index === 0)}
           {action(<ChevronDown size={19} aria-hidden="true" />, "หัวข้อถัดไป", () => this.step(1), !list.length || index === list.length - 1)}
@@ -335,13 +343,22 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
           </ul>
         </div>
       </header>
-      <div className="grid min-h-0 flex-1 xl:grid-cols-[var(--list-width)_minmax(0,1fr)_minmax(0,1fr)]"
+      <div className={`grid min-h-0 flex-1 ${rulesOpen ? "xl:grid-cols-[var(--list-width)_minmax(0,1fr)_minmax(0,1fr)_22rem]" : "xl:grid-cols-[var(--list-width)_minmax(0,1fr)_minmax(0,1fr)]"}`}
         style={{ "--list-width": `${this.state.listWidth}px` } as React.CSSProperties}>
         {this.renderSidebar()}
         <PdfFrame file={siFile} title="SI" badge={this.referenceName} highlights={highlightsFor("SI")}
           activeCheckId={activeCheckId} activeSource={activeSource} onHighlightSelect={this.select} />
         <PdfFrame file={blFile} title="BL" highlights={highlightsFor("BL")} editable
           activeCheckId={activeCheckId} activeSource={activeSource} onHighlightSelect={this.select} />
+        {rulesOpen && rules && <aside aria-labelledby="rules-panel-title"
+          className="flex min-h-0 flex-col border-t border-separator bg-surface xl:border-l xl:border-t-0">
+          <div className="flex items-center justify-between gap-2 border-b border-separator px-4 py-2.5">
+            <h2 id="rules-panel-title" className="text-sm font-semibold">กฎการตรวจ</h2>
+            <Button size="sm" variant="ghost" isIconOnly aria-label="ปิดแผงกฎการตรวจ"
+              onPress={() => this.setState({ rulesOpen: false })}><X size={16} aria-hidden="true" /></Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{rules.panel}</div>
+        </aside>}
       </div>
       <SiBlReadingReview result={result} isOpen={readingOpen} onOpenChange={isOpen => this.setState({ readingOpen: isOpen })} />
     </section>;

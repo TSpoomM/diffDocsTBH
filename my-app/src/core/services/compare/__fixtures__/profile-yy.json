@@ -49,7 +49,10 @@
     "consignee": "exact",
     "notify": "exact",
     "gross": "numberExact",
-    "freight": "present"
+    "freight": "present",
+    "onboard": "off",
+    "originals": "off",
+    "booking": "off"
   },
   "headingRules": [],
   "checklist": [

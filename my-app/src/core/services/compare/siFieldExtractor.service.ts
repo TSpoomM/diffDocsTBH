@@ -34,13 +34,21 @@ export class SiFieldExtractorService {
     segments.filter(segment => known(segment) && colonLabel(segment)).flatMap(segment => segment.run.spans)
       .forEach(({ item }) => { if (item.fontName) fonts.set(item.fontName, (fonts.get(item.fontName) ?? 0) + 1); });
     const font = [...fonts].sort((a, b) => b[1] - a[1])[0]?.[0];
+    // "TEL :", "FAX :", "EMAIL :" inside a party box are bold like headings (YY.186 notify) but belong to the party.
+    const contact = (segment: Segment) => /^\s*(TEL|PHONE|MOBILE|MOB|FAX|E-?MAIL|ATTN|PIC|CONTACT|TAX ID|USCC)\b/i.test(segment.text);
     const labels = segments.filter(segment => known(segment) ||
-      (font ? segment.run.spans[0].item.fontName === font && colonLabel(segment) : colonLabel(segment)));
+      (!contact(segment) && (font ? segment.run.spans[0].item.fontName === font && colonLabel(segment) : colonLabel(segment))));
     return { segments, labels, rows: this.layout.rows(segments) };
   }
 
   /** Where the value starts when it shares a line with its heading ("B/LS SIGNED : THREE"). */
   private static inlineStart(text: string, alias: string): number {
+    // The alias word by word, with any spacing or punctuation between: "BOOKING NO.PKGG79304700" has the
+    // value glued to the heading. The last word must end there ("NET" does not start "NETT WEIGHT").
+    const words = DocLayoutService.normalize(alias).split(" ").filter(Boolean)
+      .map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const glued = words.length ? text.match(new RegExp(`^\\s*${words.join("[\\s.:\\-/]*")}(?![A-Z0-9])[\\s:.\\-]*`, "i")) : null;
+    if (glued) return glued[0].length;
     const needed = DocLayoutService.normalize(alias).split(" ").length;
     const word = /\S+/g;
     let consumed = 0;

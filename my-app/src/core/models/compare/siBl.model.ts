@@ -1,4 +1,3 @@
-import type { AppliedProfile } from "./customerProfile.model";
 import type { PageRect } from "./ocrPage.model";
 
 export type SiBlStatus = "matched" | "conflict" | "missing" | "review";
@@ -55,8 +54,8 @@ export type SiBlResult = {
   /** Every heading each document was split into, for checking the reader (debug list on the results page). */
   headings?: { reference: DetectedHeading[]; bl: DetectedHeading[] };
   checks: SiBlCheck[];
-  /** The customer check list used, if any. */
-  profile?: AppliedProfile;
+  /** The extra rules ticked for this comparison, in words (empty: only the checks that always run). */
+  rules?: string[];
   /** What the left-hand document turned out to be: an SI, or a BL (e.g. a confirmed BL checked against a new draft). */
   referenceKind?: "SI" | "BL";
   siPages: number;

@@ -61,7 +61,9 @@ export class BlFieldExtractorService {
     const segments = pages.flatMap(page => this.layout.segments(page));
     const aliasHeadings = segments.filter(segment => BlFieldExtractorService.isAliasHeading(segment.text));
     const font = BlFieldExtractorService.headingFont(segments, aliasHeadings);
-    const headings = new Set(font ? segments.filter(segment => BlFieldExtractorService.mostlyInFont(segment, font)) :
+    // A dictionary title in another font still bounds the boxes around it (OOCL prints "PARTICULARS
+    // DECLARED BY SHIPPER…" in bold under PLACE OF DELIVERY).
+    const headings = new Set(font ? [...segments.filter(segment => BlFieldExtractorService.mostlyInFont(segment, font)), ...aliasHeadings] :
       aliasHeadings);
     return { segments, headings, blocks: this.layout.blocks(segments), rows: this.layout.rows(segments),
       template: BlFieldExtractorService.template(pages) };
@@ -111,8 +113,10 @@ export class BlFieldExtractorService {
     const left = label.x - 0.02;
     // The box ends at the next title on its row; with none there (the last box of a row whose
     // neighbour has no title), the column edges of the row just above stand in for it.
+    // A title just below on the right counts too: OOCL's ALSO NOTIFY box spills down beside PLACE OF RECEIPT,
+    // and its last line (an e-mail) must stay out of the receipt box; LOADING PIER/TERMINAL marks that column.
     const right = Math.min(1, ...headings.filter(heading => heading.x > label.x + 0.03 &&
-      (Math.abs(heading.y - label.y) < 0.012 || (label.y - heading.y > 0 && label.y - heading.y < 0.03)))
+      (Math.abs(heading.y - label.y) < 0.012 || Math.abs(label.y - heading.y) < 0.03))
       .map(heading => heading.x - 0.005));
     const bottom = Math.min(label.y + 0.2, ...headings.filter(heading => heading.y > label.y + 0.004 &&
       heading.right > left && heading.x < right).map(heading => heading.y));
@@ -157,6 +161,17 @@ export class BlFieldExtractorService {
     return this.patternValues(doc, field.bl.patterns ?? []);
   }
 
+  /**
+   * A value pieced together from two columns of one printed line: "2026" ending PRODUCTION DATE in the
+   * marks column and "PALLET" wrapping in the description (ONE, YY.186) read as "2026 PALLET". Words of
+   * one value sit close; a wide gap between two items on the same line is a column break.
+   */
+  private static spansColumns(run: TextRun): boolean {
+    const items = [...new Set(run.spans.map(span => span.item))];
+    return items.some((item, index) => index > 0 && item.page === items[index - 1].page &&
+      Math.abs(item.y - items[index - 1].y) < 0.004 && item.x - (items[index - 1].x + items[index - 1].width) > 0.06);
+  }
+
   /** Every place a pattern matches, in lines and paragraphs; the first capture group is the value. */
   patternValues(doc: BlDocument, patterns: RegExp[]): BlFieldValue[] {
     const runs = [...doc.segments.map(segment => segment.run), ...BlFieldExtractorService.searchRuns(doc)];
@@ -165,10 +180,49 @@ export class BlFieldExtractorService {
       if (!match || match.index === undefined) return [];
       const captured = match[1] ?? match[0];
       const start = match.index + match[0].indexOf(captured);
+      const value = DocLayoutService.slice(run, start, start + captured.length);
+      if (BlFieldExtractorService.spansColumns(value)) return [];
       const located = DocLayoutService.locate(run, start, start + captured.length);
-      return [{ run: DocLayoutService.slice(run, start, start + captured.length),
+      return [{ run: value,
         page: located[0]?.page ?? run.spans[0].item.page, located }];
     }));
+  }
+
+  /** A value split into its printed lines, and each line at column gaps ("203360.000KGS" … "210.000CBM"). */
+  private static lines(value: BlFieldValue): BlFieldValue[] {
+    const items = [...new Set(value.run.spans.map(span => span.item))];
+    const rows: (typeof items)[] = [];
+    for (const item of items) {
+      const row = rows.find(candidate => candidate[0].page === item.page && Math.abs(candidate[0].y - item.y) < 0.004);
+      if (row) row.push(item); else rows.push([item]);
+    }
+    const pieces = rows.flatMap(row => row.sort((a, b) => a.x - b.x).reduce<(typeof items)[]>((groups, item) => {
+      const last = groups[groups.length - 1]?.at(-1);
+      if (last && item.x - (last.x + last.width) < 0.03) groups[groups.length - 1].push(item); else groups.push([item]);
+      return groups;
+    }, []));
+    if (pieces.length < 2) return [value];
+    return pieces.map(piece => {
+      const run = DocLayoutService.run(piece);
+      return { ...value, run, page: piece[0].page, located: DocLayoutService.locateAll(run) };
+    });
+  }
+
+  /**
+   * Typed content shaped like a heading with its value on the line below ("NET WEIGHT" then
+   * "201600.000KGS" in OOCL's weight column): the line right under a line that is just the field's label.
+   */
+  private fromLabelLine(doc: BlDocument, field: SiBlFieldDef): BlFieldValue[] {
+    const labels = (field.bl.labels ?? []).map(alias => DocLayoutService.normalize(alias));
+    return doc.segments.filter(segment => labels.includes(DocLayoutService.normalize(segment.text.replace(/:\s*$/, ""))))
+      .flatMap(label => {
+        const height = label.bottom - label.y;
+        const below = doc.segments.filter(other => other.page === label.page && other !== label &&
+          other.y > label.y + height * 0.5 && other.y - label.bottom < height * 1.5 &&
+          other.x < label.right && other.right > label.x).sort((a, b) => a.y - b.y)[0];
+        return below ? [{ run: below.run, page: below.page, located: DocLayoutService.locateAll(below.run),
+          heading: DocLayoutService.locateAll(label.run) }] : [];
+      });
   }
 
   /** Last resort for identifiers: does the SI value appear anywhere in the BL? */
@@ -185,7 +239,11 @@ export class BlFieldExtractorService {
     if (templated?.run.text) return templated;
     const { values: boxed, emptyBox: headedBox } = this.fromBoxes(doc, field);
     const emptyBox = templated?.emptyBox ?? headedBox;
-    const candidates = [...boxed, ...this.fromPatterns(doc, field)];
+    // A figure box may hold one line per container and then the total (OOCL GROSS WEIGHT): each line is
+    // its own candidate, so the largest figure is the total, not the first figure of the joined text.
+    const candidates = [...(field.bl.pick === "maxNumber" ? boxed.flatMap(BlFieldExtractorService.lines) : boxed),
+      ...this.fromPatterns(doc, field)];
+    if (!candidates.length) candidates.push(...this.fromLabelLine(doc, field));
     if (!candidates.length && field.bl.searchSiValue && siValue) candidates.push(...this.fromSiValue(doc, siValue));
     if (field.bl.pick === "maxNumber") {
       const numbered = candidates.map(value => ({ value, number: SiBlValueService.number(value.run.text) }))
@@ -237,18 +295,24 @@ export class BlFieldExtractorService {
     return null;
   }
 
-  /** "SHIPPED ON BOARD BY <vessel> AT <port>", possibly wrapped over lines: the two parts with their positions. */
-  shippedOnBoard(doc: BlDocument): { vessel: BlFieldValue; port: BlFieldValue } | null {
-    for (const run of BlFieldExtractorService.searchRuns(doc)) {
-      const match = run.text.match(SHIPPED_ON_BOARD);
-      if (!match || match.index === undefined) continue;
+  /** "SHIPPED ON BOARD BY <vessel> AT <port>", possibly wrapped over lines: the two parts with their positions (no port when the BL leaves it out). */
+  shippedOnBoard(doc: BlDocument): { vessel: BlFieldValue; port: BlFieldValue | null } | null {
+    // A single line can stop mid-notation ("... BY EVER OATH" with the rest below): prefer the run that
+    // reaches "AT <port>", and take one without a port ("... 29-11-2026 BY TS KEELUNG V.2606E") only if none does.
+    const found = BlFieldExtractorService.searchRuns(doc).map(run => ({ run, match: run.text.match(SHIPPED_ON_BOARD) }))
+      .filter(entry => entry.match?.index !== undefined);
+    const best = found.find(entry => entry.match![2]) ?? found[0];
+    if (best) {
+      const { run } = best;
+      const match = best.match!;
+      if (match.index === undefined) return null;
       const vesselStart = match.index + match[0].indexOf(match[1]);
-      const portStart = run.text.indexOf(match[2], vesselStart + match[1].length);
+      const portStart = match[2] ? run.text.indexOf(match[2], vesselStart + match[1].length) : -1;
       const part = (start: number, length: number): BlFieldValue => {
         const located = DocLayoutService.locate(run, start, start + length);
         return { run: DocLayoutService.slice(run, start, start + length), page: located[0]?.page ?? 1, located };
       };
-      return { vessel: part(vesselStart, match[1].length), port: part(portStart, match[2].length) };
+      return { vessel: part(vesselStart, match[1].length), port: match[2] ? part(portStart, match[2].length) : null };
     }
     return null;
   }

@@ -19,12 +19,6 @@ export class CustomerProfileChanges {
     return HEADING_RULE_METHODS.find(option => option.method === method)?.label ?? method;
   }
 
-  /** "GROSS" for the default way, "GROSS (ตัวเลขต้องพิมพ์เหมือนกัน)" otherwise. */
-  private static checkWithMethod(profile: ProfileContent, checkId: string): string {
-    const method = profile.methods[checkId] ?? "auto";
-    return method === "auto" ? this.title(checkId) : `${this.title(checkId)} (${this.methodLabel(checkId, method)})`;
-  }
-
   private static quoted(items: string[]): string {
     return items.map(item => `"${item}"`).join(", ");
   }
@@ -40,10 +34,15 @@ export class CustomerProfileChanges {
     return profile.forbiddenPhrases.map(rule => CustomerProfileRules.forbiddenToText([rule]));
   }
 
+  /** Checks this customer has a way of its own for, and SI headings it adds: every other check runs the usual way. */
+  static specialCount(profile: Pick<ProfileContent, "methods" | "headingRules">): number {
+    return Object.values(profile.methods).filter(method => method !== "auto").length + profile.headingRules.length;
+  }
+
   /** A new or deleted check list, in one line. */
   static summary(profile: ProfileContent): string[] {
     const checklist = profile.checklist?.length ? ` · ให้คนเช็ก ${profile.checklist.length} ข้อ` : "";
-    return [`ตรวจ ${profile.checks.length + profile.headingRules.length} หัวข้อ · ต้องมี ${profile.requiredPhrases.length} ข้อความ · ` +
+    return [`วิธีตรวจพิเศษ ${CustomerProfileChanges.specialCount(profile)} หัวข้อ · ต้องมี ${profile.requiredPhrases.length} ข้อความ · ` +
       `ห้ามมี ${profile.forbiddenPhrases.length} ข้อความ${checklist}`];
   }
 
@@ -53,11 +52,8 @@ export class CustomerProfileChanges {
     if (before.name !== after.name) changes.push(`เปลี่ยนชื่อลูกค้า: ${before.name} → ${after.name}`);
     this.list(changes, "ชื่อที่ใช้จำลูกค้า", before.keywords, after.keywords);
 
-    const added = after.checks.filter(id => !before.checks.includes(id));
-    const removed = before.checks.filter(id => !after.checks.includes(id));
-    if (added.length) changes.push(`เพิ่มหัวข้อที่ตรวจ: ${added.map(id => this.checkWithMethod(after, id)).join(", ")}`);
-    if (removed.length) changes.push(`เลิกตรวจ: ${removed.map(id => this.title(id)).join(", ")}`);
-    for (const id of after.checks.filter(check => before.checks.includes(check))) {
+    // Every check always runs, so only the way each one is checked can change (the stored check list cannot).
+    for (const id of [...new Set([...Object.keys(before.methods), ...Object.keys(after.methods)])]) {
       const from = before.methods[id] ?? "auto";
       const to = after.methods[id] ?? "auto";
       if (from !== to) changes.push(`เปลี่ยนวิธีตรวจ ${this.title(id)}: ${this.methodLabel(id, from)} → ${this.methodLabel(id, to)}`);

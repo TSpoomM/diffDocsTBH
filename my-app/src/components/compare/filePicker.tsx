@@ -93,10 +93,33 @@ export class FilePicker extends Component<FilePickerProps, FilePickerState> {
     </section>;
   }
 
+  private renderCompact() {
+    const { label, hint, file, disabled } = this.props;
+    const { dragging } = this.state;
+    return <section className="min-w-0" aria-label={label} onDragEnter={this.dragEnter} onDragOver={this.dragOver}
+      onDragLeave={this.dragLeave} onDrop={this.dropFile}>
+      <FileInput inputRef={this.inputRef} accept="application/pdf" disabled={disabled}
+        tabIndex={-1} aria-label={label} className="sr-only"
+        onChange={event => this.acceptFile(event.target.files?.[0] ?? null)} />
+      <Button type="button" variant="outline" isDisabled={disabled} onPress={this.chooseFile}
+        className={`flex h-auto w-full min-w-0 items-center justify-start gap-3 rounded-lg border border-dashed px-3 py-2.5 text-left font-normal shadow-none ${dragging
+          ? "border-accent bg-accent-soft" : file ? "border-solid border-separator bg-surface" : "border-field-border-hover bg-surface-secondary/50 hover:border-accent/60"}`}>
+        <span aria-hidden="true" className={`grid size-8 shrink-0 place-items-center rounded-md ${file || dragging ? "bg-accent-soft text-accent" : "bg-surface text-muted"}`}>
+          {file ? <FileText size={16} /> : <CloudUpload size={16} />}
+        </span>
+        <span className="grid min-w-0 flex-1">
+          <span className="truncate text-sm font-medium text-foreground">{file ? file.name : label}</span>
+          <span className="truncate text-xs text-muted">{file ? `${FilePicker.size(file.size)} · คลิกเพื่อเปลี่ยน` : hint ?? "คลิกหรือลาก PDF มาวาง"}</span>
+        </span>
+      </Button>
+    </section>;
+  }
+
   render() {
-    const { label, hint, file, disabled, paneTag } = this.props;
+    const { label, hint, file, disabled, paneTag, compact } = this.props;
     const { dragging } = this.state;
     if (paneTag) return this.renderPane(paneTag);
+    if (compact) return this.renderCompact();
 
     return <section className="min-w-0 flex-1" aria-label={label}>
       <h2 className="mb-2 flex items-baseline gap-2 text-sm font-medium text-foreground">

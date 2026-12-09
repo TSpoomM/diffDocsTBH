@@ -1,16 +1,20 @@
 "use client";
 
-import type { ComparePageState, CustomerSelection } from "@/core/models/compare/comparePage.model";
-import { Component } from "react";
-import { ArrowLeftRight } from "lucide-react";
+import type { ComparePageState } from "@/core/models/compare/comparePage.model";
+import { Component, type ReactNode } from "react";
+import { ArrowLeftRight, BookA, Info, ListChecks, ScanSearch, X } from "lucide-react";
 
 import { FilePicker } from "@/components/compare/filePicker";
 import { SiBlWorkspace } from "@/components/compare/siBlWorkspace";
-import { Button, Disclosure, Link, Select, Spinner, TextArea, Toast } from "@/components/ui";
-import { describeError } from "@/core/services/client/errorMessage";
-import { customerProfileApiService } from "@/core/services/client/customerProfile-api.service";
-import { CompareService } from "@/core/services/compare/compare.service";
+import { Button, Checkbox, Disclosure, Input, Modal, Select, Spinner, TextArea, Toast } from "@/components/ui";
+import type { CheckMethod } from "@/core/models/compare/customerProfile.model";
+import type { SpellingWord } from "@/core/models/compare/spellingWord.model";
+import { spellingWordApiService } from "@/core/services/client/spellingWord-api.service";
+import { BlSpelling } from "@/core/services/compare/blSpelling";
+import { CompareService, type SiBlPages } from "@/core/services/compare/compare.service";
+import { DocumentRules, type DocumentRule } from "@/core/services/compare/documentRules";
 import { SiBlReportService } from "@/core/services/compare/siBlReport.service";
+import { checkMethods, SI_BL_CHECK_OPTIONS } from "@/core/services/compare/siBlFields";
 import { sessionApiService } from "@/core/services/client/session-api.service";
 import { downloadTextFile } from "@/lib/download";
 
@@ -19,9 +23,23 @@ class ComparePage extends Component<object, ComparePageState> {
   private readonly reportService = new SiBlReportService();
   private sessionTimer: ReturnType<typeof setInterval> | null = null;
 
+  /** Which SI the suggestions being read belong to, so a slower read of an earlier file is dropped. */
+  private scanToken = 0;
+  /** The text of the two files last compared: changing a rule reruns the checks on it, without reading the PDFs again. */
+  private pages: SiBlPages | null = null;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
   state: ComparePageState = {
-    profiles: [],
-    customerSelection: "auto",
+    rules: DocumentRules.presets(),
+    selectedRules: DocumentRules.defaults(DocumentRules.presets()),
+    phrasesText: "",
+    methodOverrides: {},
+    scanningSi: false,
+    rulesOpen: false,
+    spellingWords: [],
+    wordsOpen: false,
+    newWord: "",
+    savingWord: false,
     mainFile: null,
     otherFile: null,
     expectedHeadingsText: "",
@@ -33,40 +51,97 @@ class ComparePage extends Component<object, ComparePageState> {
   };
 
   componentDidMount() {
-    // Without the lists (e.g. table not migrated yet) comparisons still run every check.
-    customerProfileApiService.list().then(profiles => this.setState({ profiles })).catch(error => {
-      const { description } = describeError(error, "");
-      Toast.warning("โหลดรายการตรวจของลูกค้าไม่ได้ ระบบจะตรวจทุกหัวข้อแทน", { description, timeout: 10000 });
-    });
+    // Without the shared list the spelling check still knows its own words.
+    spellingWordApiService.list().then(spellingWords => this.setState({ spellingWords })).catch(error =>
+      Toast.warning("โหลดคำศัพท์ที่เพิ่มไว้ไม่ได้ ระบบใช้คำศัพท์ของระบบไปก่อน", { description: error instanceof Error ? error.message : undefined }));
   }
 
+  private addWord = async () => {
+    const { newWord, savingWord } = this.state;
+    if (savingWord || !newWord.trim()) return;
+    this.setState({ savingWord: true });
+    try {
+      const added = await spellingWordApiService.add(newWord);
+      this.setState(({ spellingWords }) => ({ newWord: "",
+        spellingWords: [...spellingWords, added].sort((a, b) => a.word.localeCompare(b.word)) }), this.refresh);
+      Toast.success(`เพิ่มคำ ${added.word} แล้ว`);
+    } catch (error) {
+      Toast.error(error, "เพิ่มคำไม่สำเร็จ");
+    } finally {
+      this.setState({ savingWord: false });
+    }
+  };
+
+  private removeWord = async (entry: SpellingWord) => {
+    try {
+      await spellingWordApiService.remove(entry.id);
+      this.setState(({ spellingWords }) => ({ spellingWords: spellingWords.filter(word => word.id !== entry.id) }), this.refresh);
+      Toast.success(`ลบคำ ${entry.word} แล้ว`);
+    } catch (error) {
+      Toast.error(error, "ลบคำไม่สำเร็จ");
+    }
+  };
+
   componentWillUnmount() {
+    this.scanToken++;
     if (this.sessionTimer) clearInterval(this.sessionTimer);
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
     void this.service.cancel();
   }
 
   private setMainFile = (mainFile: File | null) => {
+    this.pages = null;
     this.setState({ mainFile, siBlResult: null, comparedNames: { main: "", other: "" }, status: "" });
+    void this.scanSi(mainFile);
+  };
+
+  /**
+   * A new SI brings its own suggestions: the general rules keep their ticks, the SI's own are replaced.
+   * Rules belong to this comparison only; nothing is stored.
+   */
+  private scanSi = async (file: File | null) => {
+    const token = ++this.scanToken;
+    const presets = DocumentRules.presets();
+    const keep = (selected: string[]) => selected.filter(id => presets.some(rule => rule.id === id));
+    this.setState(({ selectedRules }) => ({ rules: presets, selectedRules: keep(selectedRules), scanningSi: Boolean(file) }));
+    if (!file) return;
+    try {
+      const analysis = await this.service.analyzeSi(file, () => undefined);
+      if (token !== this.scanToken) return;
+      const fromSi = DocumentRules.fromSi(analysis);
+      this.setState(({ selectedRules }) => ({ rules: [...presets, ...fromSi],
+        selectedRules: [...keep(selectedRules), ...DocumentRules.defaults(fromSi)] }), this.refresh);
+    } catch {
+      // Suggestions are optional: without them the comparison still runs every check.
+    } finally {
+      if (token === this.scanToken) this.setState({ scanningSi: false });
+    }
+  };
+
+  private toggleRule = (id: string, on: boolean) => {
+    this.setState(({ selectedRules }) => ({
+      selectedRules: on ? [...new Set([...selectedRules, id])] : selectedRules.filter(selected => selected !== id) }), this.refresh);
   };
 
   private setOtherFile = (otherFile: File | null) => {
+    this.pages = null;
     this.setState({ otherFile, siBlResult: null, comparedNames: { main: "", other: "" }, status: "" });
   };
 
   private swapFiles = () => {
-    this.setState(({ mainFile, otherFile }) => ({
-      mainFile: otherFile, otherFile: mainFile, siBlResult: null,
-      comparedNames: { main: "", other: "" }, status: "",
-    }));
+    const { mainFile, otherFile } = this.state;
+    this.pages = null;
+    this.setState({ mainFile: otherFile, otherFile: mainFile, siBlResult: null, comparedNames: { main: "", other: "" }, status: "" });
+    void this.scanSi(otherFile);
   };
 
   private run = async () => {
-    const { mainFile, otherFile, isBusy, expectedHeadingsText, profiles, customerSelection } = this.state;
+    const { mainFile, otherFile, isBusy } = this.state;
     if (!mainFile || !otherFile || isBusy) return;
 
     this.setState({
       isBusy: true,
-        siBlResult: null,
+      siBlResult: null,
       comparedNames: { main: mainFile.name, other: otherFile.name },
     });
     this.sessionTimer = setInterval(() => {
@@ -76,13 +151,8 @@ class ComparePage extends Component<object, ComparePageState> {
     }, 5 * 60 * 1000);
 
     try {
-      const siBlResult = await this.service.compareSiBl(
-        mainFile, otherFile, (status) => this.setState({ status }),
-        [...new Set(expectedHeadingsText.split(/\r?\n/).map(value => value.trim()).filter(Boolean))],
-        { profiles, autoDetect: customerSelection === "auto",
-          selected: profiles.find(profile => String(profile.id) === customerSelection) ?? null },
-      );
-      this.setState({ siBlResult });
+      this.pages = await this.service.readSiBl(mainFile, otherFile, (status) => this.setState({ status }));
+      this.setState({ siBlResult: this.evaluate(this.pages) });
     } catch (error) {
       Toast.error(error, "เปรียบเทียบไม่สำเร็จ");
     } finally {
@@ -90,6 +160,84 @@ class ComparePage extends Component<object, ComparePageState> {
       this.sessionTimer = null;
       this.setState({ isBusy: false, status: "" });
     }
+  };
+
+  /** The checks on the text already read, with the rules as they are now. */
+  private evaluate(pages: SiBlPages) {
+    const { expectedHeadingsText, rules, selectedRules, phrasesText, spellingWords, methodOverrides } = this.state;
+    return this.service.evaluateSiBl(pages,
+      [...new Set(expectedHeadingsText.split(/\r?\n/).map(value => value.trim()).filter(Boolean))],
+      { profile: { ...DocumentRules.build(rules, selectedRules, phrasesText, methodOverrides), spellingWords: spellingWords.map(entry => entry.word) },
+        labels: DocumentRules.describe(rules, selectedRules, phrasesText, methodOverrides) });
+  }
+
+  /** One check set by hand; choosing what the ticked rules already give drops the setting. */
+  private setMethod = (id: string, method: CheckMethod) => {
+    this.setState(({ rules, selectedRules, methodOverrides }) => {
+      const next = { ...methodOverrides };
+      if ((DocumentRules.methodsOf(rules, selectedRules)[id] ?? "auto") === method) delete next[id];
+      else next[id] = method;
+      return { methodOverrides: next };
+    }, this.refresh);
+  };
+
+  /**
+   * How every check runs, one row each, like the old customer page but for this comparison only.
+   * A row shows what the ticked rules give until the person picks something else.
+   */
+  private renderMethods() {
+    const { rules, selectedRules, methodOverrides, isBusy } = this.state;
+    const fromRules = DocumentRules.methodsOf(rules, selectedRules);
+    const changed = Object.keys(methodOverrides).length;
+    return <section aria-labelledby="methods-title" className="grid gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id="methods-title" className="text-xs font-semibold text-muted">วิธีตรวจแต่ละหัวข้อ{changed ? ` · ตั้งเอง ${changed} หัวข้อ` : ""}</h3>
+        {changed > 0 && <Button type="button" size="sm" variant="ghost" className="text-xs" isDisabled={isBusy}
+          onPress={() => this.setState({ methodOverrides: {} }, this.refresh)}>คืนค่าเดิม</Button>}
+      </div>
+      <ul className="grid gap-2.5">
+        {SI_BL_CHECK_OPTIONS.map(option => {
+          const methods = checkMethods(option.id);
+          const value = methodOverrides[option.id] ?? fromRules[option.id] ?? "auto";
+          const own = option.id in methodOverrides;
+          return <li key={option.id} className="grid gap-1">
+            <span className="flex items-center gap-1.5 text-sm">
+              {own && <span aria-label="ตั้งเอง" title="ตั้งเอง" className="size-2 shrink-0 rounded-full bg-accent" />}
+              <span className={value === "off" ? "text-muted line-through" : "text-foreground"}>{option.label}</span>
+            </span>
+            <Select aria-label={`วิธีตรวจ ${option.label}`} isDisabled={isBusy} value={value} className="w-full"
+              options={methods.map(method => ({ id: method.method, label: method.label, textValue: method.label }))}
+              onSelectionChange={key => { if (key) this.setMethod(option.id, key as CheckMethod); }} />
+            <span className="text-xs text-muted">{methods.find(method => method.method === value)?.description}</span>
+          </li>;
+        })}
+      </ul>
+    </section>;
+  }
+
+  /**
+   * A rule changed: while results are on screen they follow at once (the PDFs are not read again).
+   * Ticks a person gave keep to their checks. Typing waits for a pause instead of rerunning per key.
+   */
+  private refresh = () => {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+    const pages = this.pages;
+    if (!pages || !this.state.siBlResult) return;
+    try {
+      const next = this.evaluate(pages);
+      this.setState(({ siBlResult }) => {
+        const reviewed = new Set(siBlResult?.checks.filter(check => check.reviewed).map(check => check.id));
+        return { siBlResult: { ...next, checks: next.checks.map(check => reviewed.has(check.id) ? { ...check, reviewed: true } : check) } };
+      });
+    } catch (error) {
+      Toast.error(error, "ตรวจใหม่ตามกฎไม่สำเร็จ");
+    }
+  };
+
+  private refreshSoon = () => {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = setTimeout(this.refresh, 400);
   };
 
   /** A person's tick on a check the customer leaves to a person; it goes into the downloaded report too. */
@@ -104,10 +252,147 @@ class ComparePage extends Component<object, ComparePageState> {
     downloadTextFile("comparison-report.md", this.reportService.toMarkdown(siBlResult, comparedNames), "text/markdown");
   };
 
+  /** One rule as a row of a list: the whole row is the tick, and a ticked row is tinted. */
+  private static ruleRow(rule: DocumentRule, on: boolean, disabled: boolean, onChange: (on: boolean) => void) {
+    return <li key={rule.id} className={on ? "bg-accent-soft/40" : ""}>
+      <Checkbox isSelected={on} isDisabled={disabled} onChange={onChange} className="w-full items-start px-3 py-2.5">
+        {rule.found ? <span className="grid min-w-0 gap-1">
+          <span className="text-sm font-medium text-foreground">{rule.found.title}</span>
+          <span className="w-fit max-w-full truncate rounded bg-surface-secondary px-1.5 py-0.5 font-mono text-xs font-normal text-muted">{rule.found.value}</span>
+        </span> : <span className="grid min-w-0 gap-0.5">
+          <span className="text-sm font-medium text-foreground">{rule.label}</span>
+          <span className="text-xs font-normal leading-snug text-muted">{rule.hint}</span>
+        </span>}
+      </Checkbox>
+    </li>;
+  }
+
+  /** A group of rules: a heading with how many are ticked, a line on what the group is, then the rows. */
+  private static ruleGroup(id: string, title: string, note: string, count: string | null, body: ReactNode) {
+    return <section aria-labelledby={id} className="grid gap-2">
+      <div className="grid gap-0.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 id={id} className="text-sm font-semibold text-foreground">{title}</h3>
+          {count && <span className="text-xs tabular-nums text-muted">{count}</span>}
+        </div>
+        <p className="text-xs text-muted">{note}</p>
+      </div>
+      {body}
+    </section>;
+  }
+
+  /** The extra rules for this comparison: ticks, no typing, except wording no SI carries (marks printed as a picture). */
+  private renderRules(live = false) {
+    const { rules, selectedRules, scanningSi, mainFile, isBusy } = this.state;
+    const row = (rule: DocumentRule) => ComparePage.ruleRow(rule, selectedRules.includes(rule.id), isBusy, on => this.toggleRule(rule.id, on));
+    const list = (items: DocumentRule[]) => <ul className="divide-y divide-separator overflow-hidden rounded-xl border border-separator">{items.map(row)}</ul>;
+    const count = (items: DocumentRule[]) => `ติ๊ก ${items.filter(rule => selectedRules.includes(rule.id)).length}/${items.length}`;
+    const presets = rules.filter(rule => rule.source === "preset");
+    const fromSi = rules.filter(rule => rule.source === "si");
+    return <div className="grid gap-5">
+      <p className="flex items-start gap-2 rounded-lg bg-surface-secondary px-3 py-2 text-xs leading-relaxed text-muted">
+        <Info size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+        <span>ระบบตรวจทุกหัวข้ออยู่แล้ว ติ๊กเพิ่มเฉพาะที่งานนี้ต้องการ ใช้กับการเปรียบเทียบครั้งนี้เท่านั้น
+          {live && <> · <span className="font-medium text-foreground">ผลตรวจเปลี่ยนทันทีที่ติ๊ก</span></>}</span>
+      </p>
+      {ComparePage.ruleGroup("rules-general", "กฎทั่วไป", "ใช้ได้กับทุกงาน", count(presets), list(presets))}
+      {ComparePage.ruleGroup("rules-si", "พบใน SI นี้", "หัวข้อที่ปกติไม่ได้ตรวจ ติ๊กแล้ว BL ต้องมีค่าเดียวกับ SI",
+        fromSi.length && !scanningSi ? count(fromSi) : null,
+        scanningSi ? <Spinner size="sm" label="กำลังอ่าน SI หาหัวข้อเพิ่ม…" /> :
+          !mainFile ? <p className="rounded-xl border border-dashed border-separator px-3 py-3 text-xs text-muted">ใส่ SI แล้วระบบจะหาหัวข้อเพิ่ม (เช่น BRANCH REF) มาให้เลือก</p> :
+          fromSi.length ? list(fromSi) :
+          <p className="rounded-xl border border-dashed border-separator px-3 py-3 text-xs text-muted">ไม่พบหัวข้อเพิ่มใน SI นี้</p>)}
+    </div>;
+  }
+
+  /** Less used settings in one block: wording the BL must carry, the word list (results page), and the advanced settings. */
+  private renderExtras(withWords: boolean) {
+    const { phrasesText, isBusy, spellingWords } = this.state;
+    const phrases = phrasesText.split(/\r?\n/).filter(line => line.trim()).length;
+    const trigger = "w-full px-3 py-2.5 text-sm font-medium text-foreground";
+    return <section aria-label="ตั้งค่าอื่น" className="divide-y divide-separator rounded-xl border border-separator">
+      <Disclosure triggerClassName={trigger} title={<span className="flex flex-1 items-center justify-between gap-2">
+        ข้อความที่ BL ต้องมี{phrases ? <span className="text-xs font-normal text-muted">{phrases} ข้อความ</span> : null}</span>}>
+        <div className="px-3 pb-3">
+          <TextArea label="ข้อความที่ BL ต้องมี" value={phrasesText} rows={3} isDisabled={isBusy}
+            description="สิ่งที่ SI ไม่มี เช่น marks ที่เป็นรูป · หนึ่งข้อความต่อบรรทัด"
+            onChange={value => this.setState({ phrasesText: value }, this.refreshSoon)}
+            placeholder={"เช่น STR 20 H2 (IN TRIANGLE)\nPRODUCT OF THAILAND"} />
+        </div>
+      </Disclosure>
+      {withWords && <button type="button" onClick={() => this.setState({ wordsOpen: true })}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm font-medium text-foreground hover:bg-surface-secondary">
+        <span className="flex items-center gap-1.5"><BookA size={15} aria-hidden="true" className="text-muted" /> คำศัพท์ตรวจคำผิด</span>
+        <span className="text-xs font-normal text-muted">{spellingWords.length} คำ ›</span>
+      </button>}
+      {this.renderAdvanced(trigger)}
+    </section>;
+  }
+
+  /** Settings most comparisons never touch: how each check runs, and SI headings to look for. */
+  private renderAdvanced(triggerClassName: string) {
+    const { expectedHeadingsText, showAdvanced, isBusy, methodOverrides } = this.state;
+    const changed = Object.keys(methodOverrides).length;
+    const notes = [changed ? `ตั้งเอง ${changed} หัวข้อ` : "", expectedHeadingsText.trim() ? "มีหัวข้อที่ระบุไว้" : ""].filter(Boolean);
+    return <Disclosure isExpanded={showAdvanced} onExpandedChange={isExpanded => this.setState({ showAdvanced: isExpanded })}
+      triggerClassName={triggerClassName} title={<span className="flex flex-1 items-center justify-between gap-2">
+        ตั้งค่าเพิ่มเติม{notes.length ? <span className="text-xs font-normal text-accent">{notes.join(" · ")}</span> : null}</span>}>
+      <div className="grid gap-5 px-3 pb-3">
+        {this.renderMethods()}
+        <TextArea label="หัวข้อ SI ที่ต้องการให้ระบบค้นหา"
+          description="ใช้เมื่อระบบหาหัวข้อใน SI ไม่เจอ · หนึ่งหัวข้อต่อบรรทัด ชื่อใกล้เคียงกันได้ · ปกติเว้นว่างไว้"
+          value={expectedHeadingsText} rows={3} isDisabled={isBusy}
+          onChange={value => this.setState({ expectedHeadingsText: value }, this.refreshSoon)}
+          placeholder={"เช่น MARKS\nDESCRIPTION\nWEIGHT"} />
+      </div>
+    </Disclosure>;
+  }
+
+  private renderWordsModal() {
+    return <Modal isOpen={this.state.wordsOpen} onOpenChange={open => this.setState({ wordsOpen: open })} size="lg" scroll="inside"
+      title="คำศัพท์สำหรับตรวจคำผิด"
+      footer={<Button type="button" variant="primary" onPress={() => this.setState({ wordsOpen: false })}>เสร็จ</Button>}>
+      {this.renderWords()}
+    </Modal>;
+  }
+
+  /** The shared word list of the spelling check: anyone adds or removes; the system's own words are listed for reference. */
+  private renderWords() {
+    const { spellingWords, newWord, savingWord } = this.state;
+    const builtIn = BlSpelling.builtIn();
+    return <div className="grid gap-4">
+      <p className="text-sm text-muted">
+        ใส่คำที่<span className="font-semibold text-foreground">สะกดถูก</span> ระบบจะจับคำใน BL ที่พิมพ์ผิดไปหนึ่งตัวอักษรให้ เช่น เพิ่ม DEMURRAGE แล้วระบบจะจับ DEMURAGE ได้ ·
+        ถ้าระบบแจ้งคำที่จริงๆ ถูกอยู่แล้ว ให้เพิ่มคำนั้น ระบบจะไม่แจ้งอีก · รายการนี้ใช้ร่วมกันทุกคน
+      </p>
+      <form className="flex items-end gap-2" onSubmit={event => { event.preventDefault(); void this.addWord(); }}>
+        <Input className="flex-1" label="เพิ่มคำ" value={newWord} placeholder="เช่น DEMURRAGE" isDisabled={savingWord}
+          description="ภาษาอังกฤษคำเดียว อย่างน้อย 5 ตัวอักษร" onChange={(value: string) => this.setState({ newWord: value })} />
+        <Button type="submit" variant="primary" isDisabled={!newWord.trim()} isPending={savingWord} className="mb-6">เพิ่ม</Button>
+      </form>
+      <section aria-labelledby="words-added" className="grid gap-2">
+        <h3 id="words-added" className="text-xs font-semibold text-muted">คำที่เพิ่มไว้ ({spellingWords.length})</h3>
+        {spellingWords.length ? <ul className="flex flex-wrap gap-1.5">
+          {spellingWords.map(entry => <li key={entry.id} title={`เพิ่มโดย ${entry.createdBy}`}
+            className="flex items-center gap-0.5 rounded-full border border-separator bg-surface-secondary py-0.5 pl-3 pr-1 text-sm">
+            {entry.word}
+            <Button type="button" variant="ghost" size="sm" isIconOnly aria-label={`ลบ ${entry.word}`} className="size-6 min-w-0"
+              onPress={() => void this.removeWord(entry)}><X size={12} aria-hidden="true" /></Button>
+          </li>)}
+        </ul> : <p className="text-xs text-muted">ยังไม่มี</p>}
+      </section>
+      <Disclosure title={`คำที่ระบบรู้จักอยู่แล้ว (${builtIn.length} คำ)`}>
+        <p className="text-xs leading-relaxed text-muted">{builtIn.join(" · ")}</p>
+      </Disclosure>
+    </div>;
+  }
+
   render() {
-    const { mainFile, otherFile, expectedHeadingsText, isBusy, status, siBlResult,
-      profiles, customerSelection, showAdvanced, comparedNames } = this.state;
+    const { mainFile, otherFile, isBusy, status, siBlResult, comparedNames } = this.state;
     const showResult = Boolean(siBlResult && mainFile && otherFile);
+    const { scanningSi, selectedRules, phrasesText, rulesOpen, spellingWords } = this.state;
+    const ruleCount = selectedRules.length + phrasesText.split(/\r?\n/).filter(line => line.trim()).length +
+      Object.keys(this.state.methodOverrides).length;
 
     if (showResult && siBlResult && mainFile && otherFile) {
       return <main className="w-full">
@@ -117,62 +402,64 @@ class ComparePage extends Component<object, ComparePageState> {
           onRestart={() => this.setState({ siBlResult: null })}
           context={<>
             {siBlResult.referenceKind === "BL" ? "เทียบ BL ต้นฉบับกับ BL ที่ตรวจ" : "เทียบ SI กับ BL"}{" · "}
-            {siBlResult.profile ? <>ใช้รายการตรวจของ <span className="font-semibold text-foreground">{siBlResult.profile.name}</span>
-              {siBlResult.profile.source === "detected" ? " (ระบบหาเจอจาก SI)" : " (เลือกเอง)"}</> :
-              customerSelection === "auto" && profiles.length ? "ไม่พบลูกค้าที่ตรงกับ SI จึงตรวจทุกหัวข้อ" : "ตรวจทุกหัวข้อ"}
-          </>} />
+            ตรวจทุกหัวข้อ{siBlResult.rules?.length ? <> + <span className="font-semibold text-foreground"
+              title={siBlResult.rules.join("\n")}>กฎเพิ่ม {siBlResult.rules.length} ข้อ</span></> : ""}
+          </>}
+          rules={{ count: ruleCount, panel: <div className="grid gap-5">
+            {this.renderRules(true)}
+            {this.renderExtras(true)}
+          </div> }} />
+        {this.renderWordsModal()}
       </main>;
     }
 
     const ready = Boolean(mainFile && otherFile);
+    const picked = Number(Boolean(mainFile)) + Number(Boolean(otherFile));
     return <main className="w-full">
       <section aria-labelledby="compare-title" className="flex flex-col bg-surface xl:h-[calc(100dvh-3.5rem)]">
-        <header className="grid justify-items-center gap-1 border-b border-separator px-4 py-4 text-center">
-          <p className="eyebrow">SI · BL</p>
-          <h1 id="compare-title" className="page-title">เปรียบเทียบ SI กับ BL</h1>
-          <p className="page-subtitle max-w-2xl">
-            ใส่ SI (หรือ BL ที่ยืนยันแล้ว) ทางซ้าย และ BL ที่ต้องการตรวจทางขวา ระบบจะชี้จุดที่ไม่ตรงกันให้
-          </p>
+        <header className="grid justify-items-center gap-3 border-b border-separator px-4 py-4 text-center">
+          <div className="grid justify-items-center gap-1">
+            <h1 id="compare-title" className="page-title">เปรียบเทียบ SI กับ BL</h1>
+            <p className="page-subtitle max-w-2xl">
+              ใส่ SI (หรือ BL ที่ยืนยันแล้ว) ทางซ้าย และ BL ที่ต้องการตรวจทางขวา ระบบจะชี้จุดที่ไม่ตรงกันให้
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button type="button" variant="outline" isDisabled={isBusy} onPress={() => this.setState({ rulesOpen: true })}>
+              <ListChecks size={16} aria-hidden="true" />
+              กฎการตรวจ
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">{ruleCount}</span>
+              {scanningSi && <Spinner size="sm" />}
+            </Button>
+            <Button type="button" variant="outline" isDisabled={isBusy} onPress={() => this.setState({ wordsOpen: true })}>
+              <BookA size={16} aria-hidden="true" />
+              คำศัพท์
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">{spellingWords.length}</span>
+            </Button>
+            <Button type="button" variant="primary" isDisabled={!ready || scanningSi} isPending={isBusy}
+              onPress={this.run} className="min-w-44 font-medium">
+              {isBusy ? <><Spinner size="sm" /> กำลังเปรียบเทียบ…</> : <><ScanSearch size={16} aria-hidden="true" /> เปรียบเทียบ</>}
+            </Button>
+          </div>
+          {isBusy ? <Spinner size="sm" label={status || "กำลังเปรียบเทียบ…"} className="max-w-full truncate text-xs" /> :
+            <p role="status" className="text-xs text-muted">
+              {scanningSi ? "กำลังอ่าน SI หาหัวข้อเพิ่ม รอสักครู่…" : ready ? "พร้อมตรวจ · ระบบอ่านไฟล์ในเครื่องนี้เท่านั้น" :
+                `เลือกไฟล์ให้ครบทั้งสองฝั่งก่อนเริ่มตรวจ (${picked}/2)`}
+            </p>}
         </header>
 
-        <div className="grid min-h-0 flex-1 xl:grid-cols-[21rem_minmax(0,1fr)]">
-          <aside aria-label="ตั้งค่าการตรวจ" className="flex min-h-0 flex-col border-b border-separator xl:border-b-0 xl:border-r">
-            <div className="grid content-start gap-5 overflow-y-auto p-4">
-              <h2 className="text-sm font-semibold text-foreground">ตั้งค่าการตรวจ</h2>
-              <Select label="ลูกค้า" isDisabled={isBusy} value={customerSelection}
-                description={<>ระบบใช้รายการตรวจของลูกค้านั้น · ตั้งค่าได้ที่ <Link href="/customers" className="text-xs font-medium">รายการตรวจตามลูกค้า</Link></>}
-                options={[
-                  { id: "auto", label: "ให้ระบบหาลูกค้าจาก SI เอง" },
-                  { id: "all", label: "ไม่ระบุลูกค้า (ตรวจทุกหัวข้อ)" },
-                  ...profiles.map(profile => ({ id: String(profile.id), label: profile.name })),
-                ]}
-                onSelectionChange={key => {
-                  if (key) this.setState({ customerSelection: key as CustomerSelection, siBlResult: null });
-                }} />
+        <Modal isOpen={rulesOpen} onOpenChange={open => this.setState({ rulesOpen: open })} size="lg" scroll="inside"
+          title="กฎการตรวจของงานนี้"
+          footer={<Button type="button" variant="primary" onPress={() => this.setState({ rulesOpen: false })}>เสร็จ</Button>}>
+          <div className="grid gap-5">
+            {this.renderRules()}
+            {this.renderExtras(false)}
+          </div>
+        </Modal>
 
-              <Disclosure isExpanded={showAdvanced} onExpandedChange={isExpanded => this.setState({ showAdvanced: isExpanded })}
-                title={<>ตั้งค่าเพิ่มเติม{expectedHeadingsText.trim() ? " (มีหัวข้อที่ระบุไว้)" : ""}</>}>
-                <TextArea label="หัวข้อ SI ที่ต้องการให้ระบบค้นหา"
-                  description="ใช้เมื่อระบบหาหัวข้อใน SI ไม่เจอ · หนึ่งหัวข้อต่อบรรทัด ชื่อใกล้เคียงกันได้ · ปกติเว้นว่างไว้"
-                  value={expectedHeadingsText} rows={3} isDisabled={isBusy}
-                  onChange={value => this.setState({ expectedHeadingsText: value, siBlResult: null })}
-                  placeholder={"เช่น MARKS\nDESCRIPTION\nWEIGHT"} />
-              </Disclosure>
-            </div>
+        {this.renderWordsModal()}
 
-            <div className="mt-auto grid gap-3 border-t border-separator bg-surface-secondary/50 p-4">
-              {isBusy ? <Spinner label={status || "กำลังเปรียบเทียบ…"} className="min-w-0 truncate" /> :
-                <span role="status" className="text-sm text-muted">
-                  {ready ? "พร้อมตรวจ · ระบบอ่านไฟล์ในเครื่องนี้เท่านั้น" : `เลือกไฟล์ให้ครบทั้งสองฝั่งก่อนเริ่มตรวจ (${Number(Boolean(mainFile)) + Number(Boolean(otherFile))}/2)`}
-                </span>}
-              <Button type="button" size="lg" fullWidth isDisabled={!ready} isPending={isBusy}
-                variant="primary" onPress={this.run} className="font-medium">
-                {isBusy ? <><Spinner size="sm" /> กำลังเปรียบเทียบ…</> : "เปรียบเทียบ"}
-              </Button>
-            </div>
-          </aside>
-
-          <div className="relative grid min-h-0 md:grid-cols-2">
+        <div className="relative grid min-h-0 flex-1 md:grid-cols-2">
             <div className="flex min-h-0 flex-col border-b border-separator md:border-b-0 md:border-r">
               <FilePicker paneTag="SI" disabled={isBusy} file={mainFile} label="ต้นฉบับ" hint="SI หรือ BL ที่ยืนยันแล้ว" onChange={this.setMainFile} />
             </div>
@@ -185,7 +472,6 @@ class ComparePage extends Component<object, ComparePageState> {
               className="absolute left-1/2 top-1/2 z-10 hidden size-11 min-w-0 -translate-x-1/2 -translate-y-1/2 rounded-full bg-surface text-muted shadow-[var(--overlay-shadow)] hover:text-foreground md:flex">
               <ArrowLeftRight size={18} aria-hidden="true" />
             </Button>
-          </div>
         </div>
       </section>
     </main>;

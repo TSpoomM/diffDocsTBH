@@ -35,6 +35,8 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
   private document: PDFDocumentProxy | null = null;
   private renderTask: ReturnType<PDFPageProxy["render"]> | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private areaWidth = 0;
+  private resizeFrame = 0;
   private openId = 0;
   private renderId = 0;
   private mounted = false;
@@ -46,7 +48,15 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
 
   componentDidMount() {
     this.mounted = true;
-    this.resizeObserver = new ResizeObserver(() => { void this.renderPage(); });
+    // Only a change of width redraws (the page is fitted to the width), once per frame: a panel opening
+    // beside the PDFs must not redraw it over and over.
+    this.resizeObserver = new ResizeObserver(entries => {
+      const width = Math.round(entries[entries.length - 1].contentRect.width);
+      if (width === this.areaWidth) return;
+      this.areaWidth = width;
+      if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
+      this.resizeFrame = requestAnimationFrame(() => { this.resizeFrame = 0; void this.renderPage(); });
+    });
     if (this.pageAreaRef.current) this.resizeObserver.observe(this.pageAreaRef.current);
     void this.open();
   }
@@ -64,6 +74,7 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
     this.openId++;
     this.renderId++;
     this.resizeObserver?.disconnect();
+    if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
     this.renderTask?.cancel();
     void this.loadingTask?.destroy();
   }
@@ -119,13 +130,19 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
       const displayWidth = Math.max(1, area.clientWidth - padding) * this.state.zoomPercent / 100;
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const viewport = page.getViewport({ scale: displayWidth / base.width * ratio });
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      canvas.style.width = `${displayWidth}px`;
-      canvas.style.height = `${Math.ceil(viewport.height / ratio)}px`;
-      const task = page.render({ canvas, viewport });
+      // Drawn off screen and copied over when done: resizing a canvas clears it, which showed as a blank flash.
+      const buffer = window.document.createElement("canvas");
+      buffer.width = Math.ceil(viewport.width);
+      buffer.height = Math.ceil(viewport.height);
+      const task = page.render({ canvas: buffer, viewport });
       this.renderTask = task;
       await task.promise;
+      if (!this.mounted || id !== this.renderId) return;
+      canvas.width = buffer.width;
+      canvas.height = buffer.height;
+      canvas.style.width = `${displayWidth}px`;
+      canvas.style.height = `${Math.ceil(viewport.height / ratio)}px`;
+      canvas.getContext("2d")?.drawImage(buffer, 0, 0);
       if (this.mounted && id === this.renderId) this.setState({ loading: false, pageScale: displayWidth / base.width },
         () => this.scrollToActiveHighlight());
     } catch (cause) {
@@ -268,9 +285,11 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
     // Two checks on one spot (PENANG is both port of loading and place of receipt) get rings one inside the other.
     const ringCount = new Map<string, number>();
     const badged = new Set<string>();
-    return <section className="flex min-h-[75vh] min-w-0 flex-col border-b border-separator xl:min-h-0 xl:border-b-0 xl:border-r" aria-label={`${title} PDF`}>
+    // The toolbar stays one line so both PDFs start at the same height: in a narrow pane (rules panel open)
+    // the BL's extra buttons drop their words and keep their icons, and anything left over scrolls sideways.
+    return <section className="@container flex min-h-[75vh] min-w-0 flex-col border-b border-separator xl:min-h-0 xl:border-b-0 xl:border-r" aria-label={`${title} PDF`}>
       <Toolbar aria-label={`${title} เครื่องมือ PDF`}
-        className="flex min-h-11 flex-wrap items-center gap-1 border-b border-separator bg-surface px-2 py-1">
+        className="flex h-11 shrink-0 flex-nowrap items-center [&>*]:shrink-0 gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-separator bg-surface px-2 py-1">
         <Chip variant="secondary" className="mr-1 font-semibold">{this.props.badge ?? title}</Chip>
         <Button variant="ghost" size="sm" isIconOnly aria-label={`${title} หน้าก่อนหน้า`}
           isDisabled={page <= 1 || !totalPages} onPress={() => this.turnPage(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
@@ -294,17 +313,18 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
           <Separator orientation="vertical" className="mx-1 h-5" />
           <ToggleButton aria-label="เพิ่มข้อความบน BL" isSelected={adding} isDisabled={!totalPages} className="text-xs"
             onChange={selected => this.setState({ adding: selected, editingId: null })}>
-            <Type size={15} aria-hidden="true" /> เพิ่มข้อความ
+            <Type size={15} aria-hidden="true" /> <span className="hidden @[38rem]:inline">เพิ่มข้อความ</span>
           </ToggleButton>
-          <Button variant="ghost" size="sm" aria-label="ดาวน์โหลด BL พร้อมข้อความ" className="text-xs"
+          <Button variant="ghost" size="sm" aria-label="ดาวน์โหลด BL พร้อมข้อความ" className="shrink-0 text-xs"
             isDisabled={!this.state.notes.some(note => note.text.trim()) || this.state.exporting}
             onPress={() => { void this.exportBl(); }}>
-            {this.state.exporting ? <Spinner size="sm" /> : <Download size={15} aria-hidden="true" />} {this.state.exporting ? "กำลังบันทึก…" : "ดาวน์โหลด"}
+            {this.state.exporting ? <Spinner size="sm" /> : <Download size={15} aria-hidden="true" />}
+            <span className="hidden @[38rem]:inline">{this.state.exporting ? "กำลังบันทึก…" : "ดาวน์โหลด"}</span>
           </Button>
         </>}
       </Toolbar>
       <div ref={this.pageAreaRef}
-        className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-surface-tertiary/70 px-4 pb-6 pt-3">
+        className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-surface-tertiary/70 px-4 pb-6 pt-3 [scrollbar-gutter:stable]">
         <Tooltip content={file.name} placement="bottom" triggerClassName="mx-auto mb-3 flex w-fit max-w-full items-center gap-1.5 rounded px-1 outline-none focus-visible:ring-2 focus-visible:ring-focus">
           <FileText size={14} aria-hidden="true" className="shrink-0 text-red-600" />
           <span className="truncate text-xs text-muted">{file.name}</span>

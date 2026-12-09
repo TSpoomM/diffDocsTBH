@@ -91,7 +91,7 @@ export default class AdminsPage extends Component<object, AdminPageState> {
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="page-title">จัดการสิทธิ์ Admin</h1>
-            <p className="page-subtitle">เพิ่มหรือลบผู้ที่แก้ไขรายการตรวจและสิทธิ์ของระบบได้</p>
+            <p className="page-subtitle">เพิ่มหรือลบผู้ดูแลและสิทธิ์ของระบบได้</p>
           </div>
           <Button type="button" size="sm" onPress={() => void this.refresh()} isDisabled={loading} variant="outline">
             <RefreshCw size={14} aria-hidden="true" className={loading ? "animate-spin" : ""} /> รีเฟรช

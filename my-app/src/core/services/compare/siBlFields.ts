@@ -8,7 +8,7 @@ import type { BlFormTemplate, SiBlFieldDef } from "@/core/models/compare/siBlFie
 export const COMPANY_SHIPPER = "TECK BEE HANG CO.,LTD. 157 NIPHAT UTHIT 2 ROAD, HATYAI, SONGKHLA 90110, THAILAND";
 
 /** "160 SHRINKWRAPPED UNITS", "160 PALLETS", "80 METAL BOXES": a count followed by a kind of package. */
-export const PACKAGES = /\b(\d[\d,]*\s+(?:(?!(?:KGS?|MTS?|CBM|LBS?|TONS?)\b)[A-Z-]+\s+)?(?:PALLETS?|SHRINK\s*-?\s*WRAP\w*|BALES?|BOX(?:ES)?|CARTONS?|BAGS?|CRATES?|BUNDLES?|PACKAGES?|PKGS?|CASES?|DRUMS?|ROLLS?|PIECES?|PCS|IBCS?|UNITS?))\b/i;
+export const PACKAGES = /\b(\d[\d,]*\s+(?:(?!(?:KGS?|MTS?|CBM|LBS?|TONS?|PER)\b)[A-Z-]+\s+)?(?:PALLETS?|SHRINK\s*-?\s*WRAP\w*|BALES?|BOX(?:ES)?|CARTONS?|BAGS?|CRATES?|BUNDLES?|PACKAGES?|PKGS?|CASES?|DRUMS?|ROLLS?|PIECES?|PCS|IBCS?|UNITS?))\b/i;
 
 /**
  * Field dictionary: the headings each field may appear under in an SI and in
@@ -31,7 +31,7 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
     bl: { labels: ["PORT OF LOADING"], patterns: [/SHIPPED\s+ON\s+BOARD\s+BY\s+.+?\s+AT\s+(.+)$/i] } },
   { id: "vessel", label: "Vessel / voyage", kind: "vessel",
     si: { labels: ["PER", "VESSEL"] },
-    bl: { labels: ["OCEAN VESSEL", "VESSEL VOYAGE NO", "VESSEL NAME"], patterns: [
+    bl: { labels: ["OCEAN VESSEL", "VESSEL VOYAGE NO", "VESSEL VOYAGE FLAG", "VESSEL NAME"], patterns: [
       /^VESSEL\s*(?:\/\s*)?VOYAGE\s*(?:NO\.?)?\s*:\s*(.+?)(?:\s+B\s*\/\s*L\b.*)?$/i,
       /^M\s*\.?\s*V\s*\.?\s+(.+?)(?:\s+B\s*\/\s*L\b.*)?$/i,
       /SHIPPED\s+ON\s+BOARD\s+BY\s+(.+?)\s+AT\s+/i,
@@ -50,7 +50,9 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
     bl: { labels: ["DATE LADEN ON BOARD", "LADEN ON BOARD", "SHIPPED ON BOARD DATE", "ON BOARD DATE"] } },
   { id: "originals", label: "Original B/L copies", kind: "count",
     si: { labels: ["B/LS SIGNED", "NUMBER OF ORIGINAL"] },
-    bl: { labels: ["NUMBER OF ORIGINAL", "NO OF ORIGINAL"], patterns: [/\[\s*(\d+)\s*\]\s*ORIGINAL/i, /\b(ONE|TWO|THREE)\s*(?:\(\d\))?\s*ORIGINAL/i] } },
+    bl: { labels: ["NUMBER OF ORIGINAL", "NO OF ORIGINAL"], patterns: [/\[\s*(\d+)\s*\]\s*ORIGINAL/i, /\b(ONE|TWO|THREE)\s*(?:\(\d\))?\s*ORIGINAL/i,
+      // OOCL: "In witness whereof 3 original bills of lading have been signed".
+      /\bWHEREOF\s+(\d+|ONE|TWO|THREE)\s+ORIGINAL/i] } },
   { id: "booking", label: "Booking number", kind: "text",
     si: { labels: ["BOOKING NO", "BOOKING NUMBER"] },
     bl: { labels: ["BOOKING NO", "BOOKING NUMBER"], searchSiValue: true }, optionalOnBl: true },
@@ -60,21 +62,14 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
   { id: "gross", label: "Total gross weight (KGS)", kind: "number",
     si: { labels: ["GROSS"], exact: true },
     bl: { labels: ["GROSS WEIGHT"], patterns: [/\bG\s*\.\s*W\s*\.?\s*:?\s*([\d,.]+)\s*KGS?\b/i], pick: "maxNumber" } },
-  { id: "net", label: "Total net weight (KGS)", kind: "number", optionalOnBl: true,
+  { id: "net", label: "Total net weight (KGS)", kind: "number", optionalOnBl: true, neededWhenOnSi: true,
     si: { labels: ["NETT", "NET"], exact: true },
     bl: { labels: ["NET WEIGHT", "NETT WEIGHT"], pick: "maxNumber", patterns: [
       /\bN\s*\.\s*W\s*\.?\s*:?\s*([\d,.]+)\s*KGS?\b/i, /\bNET+\s+WEIGHT\s*:?\s*([\d,.]+)\s*KGS?\b/i,
     ] } },
 ];
 
-/**
- * Checks of the BL against itself (vessel named the same everywhere, valid container numbers, container
- * lines adding up to the totals). They don't depend on the customer, so they run on every comparison
- * whatever a customer profile lists; profiles made before these existed would otherwise never run them.
- */
-export const ALWAYS_ON_CHECKS: readonly string[] = ["vesselConsistency", "containerNumbers", "containerTotals"];
-
-/** Every check a customer profile can switch on, in the order results are shown. */
+/** Every check the comparison runs, in the order results are shown; a customer may set how each is checked. */
 export const SI_BL_CHECK_OPTIONS: { id: string; label: string }[] = [
   ...SI_BL_FIELDS.map(field => ({ id: field.id, label: field.label })),
   { id: "onboardNotation", label: "SHIPPED ON BOARD BY (เรือ) AT (ท่า)" },
@@ -87,7 +82,7 @@ export const SI_BL_CHECK_OPTIONS: { id: string; label: string }[] = [
 ];
 
 /** "SHIPPED ON BOARD BY <vessel> AT <port>", possibly wrapped over several lines. */
-export const SHIPPED_ON_BOARD = /SHIPPED\s+ON\s+BOARD\s+BY\s+(.+?)\s+AT\s+(.+?)(?:\s*$|\s+\*)/i;
+export const SHIPPED_ON_BOARD = /SHIPPED\s+ON\s+BOARD\s+(?:(?:ON\s+)?\d{1,2}[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4}\s+)?BY\s+(.+?)(?:\s+AT\s+(.+?))?(?:\s+ON(?:\s+\d{1,2}[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4})?)?(?:\s*$|\s+\*)/i;
 
 /** Lines that start like a heading but are content ("SHIPPER'S LOAD & COUNT"). */
 export const BL_NOT_HEADINGS = [/^SHIPPER'?S\b/i];
@@ -149,6 +144,7 @@ const OTHER_OPTIONS: Record<Exclude<CheckMethod, "auto">, Omit<MethodOption, "me
   numberExact: { label: "ตัวเลขต้องพิมพ์เหมือนกัน", description: "203,360.000 เท่านั้น ถ้าเขียน 203360 ถือว่าผิด" },
   present: { label: "แค่มีอยู่ใน BL ก็พอ", description: "อยู่ช่องไหนก็ได้ เช่น PREPAID ใน OCEAN FREIGHT PREPAID" },
   manual: { label: "ให้คนดูเอง", description: "ระบบชี้ตำแหน่งให้ คนเป็นคนตัดสิน และติ๊ก “ตรวจแล้ว”" },
+  off: { label: "ไม่ต้องตรวจ", description: "งานนี้ไม่ต้องการหัวข้อนี้ เช่น BL ของสายเรือไม่พิมพ์ค่านี้" },
 };
 
 /** The ways one check can be run, the default ("auto") first. */
@@ -161,7 +157,7 @@ export function checkMethods(checkId: string): MethodOption[] {
     kind === "date" || kind === "goods" ? ["exact"] :
     kind === "number" ? ["numberExact"] :
     kind === "count" || kind === "choice" ? ["present"] : [];
-  return [{ method: "auto", ...AUTO_OPTIONS[kind] }, ...[...extra, "manual" as const].map(method => ({ method, ...OTHER_OPTIONS[method] }))];
+  return [{ method: "auto", ...AUTO_OPTIONS[kind] }, ...[...extra, "manual" as const, "off" as const].map(method => ({ method, ...OTHER_OPTIONS[method] }))];
 }
 
 /** Ways to check an SI heading the system has no BL field for. */

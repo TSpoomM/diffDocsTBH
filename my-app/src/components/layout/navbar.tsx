@@ -77,8 +77,10 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
   render() {
     const { isMenuOpen, isSigningOut } = this.state;
     return (
+      // The bar and its bottom border make 3.5rem together: pages size themselves to 100dvh - 3.5rem, and one pixel
+      // more gave the whole page a scrollbar that came and went, resizing the PDFs back and forth.
       <nav className="sticky top-0 z-40 border-b border-separator bg-surface/80 backdrop-blur-md backdrop-saturate-150">
-        <div className="mx-auto flex h-14 items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-[calc(3.5rem-1px)] items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-5">
             <Link
               className="flex shrink-0 items-center gap-2.5 text-[0.9375rem] font-semibold tracking-tight text-foreground no-underline"

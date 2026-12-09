@@ -88,8 +88,8 @@ describe("a BL checked against itself", () => {
     expect(check.blRects?.length).toBeGreaterThanOrEqual(30);
   });
 
-  it("runs on every comparison, even for a customer profile that doesn't list it", () => {
-    const result = new SiBlComparerService().compare(pages(confirmed), pages(confirmed), { checks: ["shipper"], requiredPhrases: [] });
+  it("runs on every comparison, a customer's included", () => {
+    const result = new SiBlComparerService().compare(pages(confirmed), pages(confirmed), { requiredPhrases: [] });
     expect(result.checks.map(check => check.id)).toEqual(expect.arrayContaining(["vesselConsistency", "containerNumbers", "containerTotals"]));
   });
 

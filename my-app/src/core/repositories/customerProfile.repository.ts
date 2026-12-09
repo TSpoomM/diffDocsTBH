@@ -131,7 +131,7 @@ export class CustomerProfileRepository {
         }
         const action = input.id ? "update" : "create";
         await customerProfileLogRepository.create({ profileId: id, profileName: input.name, action, changes, actorId }, connection);
-        await actionLogRepository.create(actorId, `${action === "create" ? "สร้าง" : "แก้ไข"}รายการตรวจของลูกค้า: ${input.name}`, connection);
+        await actionLogRepository.create(actorId, `${action === "create" ? "สร้าง" : "แก้ไข"}กฎของลูกค้า: ${input.name}`, connection);
         return this.findById(id, connection);
       });
     } catch (error) {
@@ -147,7 +147,7 @@ export class CustomerProfileRepository {
       await connection.execute("DELETE FROM tb_customer_check_profile WHERE id = ?", [id]);
       await customerProfileLogRepository.create({ profileId: id, profileName: profile.name, action: "delete",
         changes: CustomerProfileChanges.summary(profile), actorId }, connection);
-      await actionLogRepository.create(actorId, `ลบรายการตรวจของลูกค้า: ${profile.name}`, connection);
+      await actionLogRepository.create(actorId, `ลบกฎของลูกค้า: ${profile.name}`, connection);
       return profile;
     });
   }

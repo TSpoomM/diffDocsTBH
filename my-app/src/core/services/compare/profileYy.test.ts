@@ -98,10 +98,13 @@ describe("YY check list on YY.156", () => {
     expect(colour("SI")).toBe(colour("BL"));
   });
 
-  it("does not claim the SI vessel and port for the shipped on board notation (they belong to their own checks)", () => {
+  it("marks the SI vessel and port the notation is built from, so a missing notation still shows something", () => {
     const notation = run(draft1).find(check => check.id === "onboardNotation")!;
     expect(notation.status).toBe("missing");
-    expect(notation.siRects ?? []).toEqual([]);
+    const vessel = run(draft1).find(check => check.id === "vessel")!;
+    const loading = run(draft1).find(check => check.id === "loading")!;
+    expect(notation.siRects?.length).toBeGreaterThanOrEqual(2);
+    expect(notation.siRects).toEqual(expect.arrayContaining([...(vessel.siRects ?? []), ...(loading.siRects ?? [])].slice(0, 1)));
   });
 
   it("marks the notation's wording as built by the system, not quoted from the SI", () => {
@@ -111,6 +114,15 @@ describe("YY check list on YY.156", () => {
     const phrases = run(draft1).filter(check => check.id.startsWith("phrase-"));
     expect(phrases.length).toBeGreaterThan(0);
     expect(phrases.every(check => check.expectedFrom)).toBe(true);
+  });
+
+  it("asks for NET WEIGHT and the on-board notation with no customer rules, because the SI states them", () => {
+    const plain = (bl: unknown) => new SiBlComparerService().compare(structuredClone(si) as OcrPageModel[], structuredClone(bl) as OcrPageModel[]).checks;
+    const status = (bl: unknown, id: string) => plain(bl).find(check => check.id === id);
+    expect(status(draft1, "net")).toMatchObject({ status: "missing", note: expect.stringContaining("SI ระบุค่านี้ไว้") });
+    expect(status(draft1, "onboardNotation")).toMatchObject({ status: "missing", note: expect.stringContaining("ON BOARD") });
+    expect(status(draft2, "net")?.status).toBe("matched");
+    expect(status(draft2, "onboardNotation")?.status).toBe("matched");
   });
 
   it("finds nothing red or amber on the approved draft 2 or the issued OBL", () => {
@@ -169,8 +181,9 @@ describe("check methods chosen per heading (YY)", () => {
   it("validates methods against what each check allows", () => {
     expect(() => CustomerProfileRules.parse({ ...profileJson, methods: { gross: "exact" } })).toThrow("gross");
     expect(() => CustomerProfileRules.parse({ ...profileJson, headingRules: [{ title: "REMARKS", method: "exact" }] })).toThrow();
-    // A method for a check that is switched off, and "auto", are not stored.
-    expect(CustomerProfileRules.parse({ ...profileJson, methods: { booking: "manual", shipper: "auto" } }).methods).toEqual({});
+    // "auto" is the default and is not stored; every other method is, "off" included (every check runs unless switched off).
+    expect(CustomerProfileRules.parse({ ...profileJson, methods: { booking: "manual", shipper: "auto", net: "off" } }).methods)
+      .toEqual({ booking: "manual", net: "off" });
   });
 });
 

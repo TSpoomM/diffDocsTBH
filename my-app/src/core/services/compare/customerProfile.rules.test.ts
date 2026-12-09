@@ -3,7 +3,7 @@ import type { CustomerProfile } from "@/core/models/compare/customerProfile.mode
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import { CustomerProfileRules, InvalidCustomerProfileError } from "./customerProfile.rules";
 import { SiBlComparerService } from "./siBlComparer.service";
-import { ALWAYS_ON_CHECKS } from "./siBlFields";
+import { SI_BL_CHECK_OPTIONS, SI_BL_FIELDS } from "./siBlFields";
 import blOne from "./__fixtures__/bl-one-xn214.json";
 import siXn214 from "./__fixtures__/si-xn214.json";
 import evergreenDraft from "./__fixtures__/bl-evergreen-yy156-draft1.json";
@@ -13,17 +13,17 @@ const profile = (id: number, name: string, keywords: string[], extra: Partial<Cu
   ({ id, name, keywords, checks: ["vessel"], requiredPhrases: [], forbiddenPhrases: [], methods: {}, headingRules: [], checklist: [], updatedBy: null, updatedAt: null, ...extra });
 
 describe("CustomerProfileRules", () => {
-  it("cleans input and keeps checks in display order", () => {
+  it("cleans input, and always stores the full check list (every check runs)", () => {
     expect(CustomerProfileRules.parse({ name: "  Shanghai   CMI ", keywords: ["CMI", " CMI ", ""],
       checks: ["description", "vessel"], requiredPhrases: ["21 DAYS FREE TIME"] })).toEqual({
-      name: "Shanghai CMI", keywords: ["CMI"], checks: ["vessel", "description"], requiredPhrases: ["21 DAYS FREE TIME"],
+      name: "Shanghai CMI", keywords: ["CMI"], checks: SI_BL_CHECK_OPTIONS.map(option => option.id), requiredPhrases: ["21 DAYS FREE TIME"],
       forbiddenPhrases: [], methods: {}, headingRules: [], checklist: [],
     });
   });
 
-  it("rejects unknown checks, an empty check list and a missing name", () => {
+  it("rejects unknown checks and a missing name; an empty check list is fine", () => {
     expect(() => CustomerProfileRules.parse({ name: "A", checks: ["vessel", "drop table"] })).toThrow(InvalidCustomerProfileError);
-    expect(() => CustomerProfileRules.parse({ name: "A", checks: [] })).toThrow("อย่างน้อยหนึ่ง");
+    expect(CustomerProfileRules.parse({ name: "A", checks: [] }).checks).toHaveLength(SI_BL_CHECK_OPTIONS.length);
     expect(() => CustomerProfileRules.parse({ checks: ["vessel"] })).toThrow("ชื่อลูกค้า");
     expect(() => CustomerProfileRules.parse({ name: "A", checks: ["vessel"], id: "1" })).toThrow(InvalidCustomerProfileError);
   });
@@ -40,14 +40,27 @@ describe("comparison with a customer profile", () => {
   const si = () => structuredClone(siXn214) as OcrPageModel[];
   const bl = () => structuredClone(blOne) as OcrPageModel[];
 
-  it("runs only the customer's checks, plus the BL's own checks that always run", () => {
-    const checks = new SiBlComparerService().compare(si(), bl(), { checks: ["vessel", "description"], requiredPhrases: [] }).checks;
-    expect(checks.map(check => check.id).filter(id => !ALWAYS_ON_CHECKS.includes(id))).toEqual(["vessel", "description"]);
+  it("runs every check for a customer too: the profile only adds that customer's own rules", () => {
+    const plain = new SiBlComparerService().compare(si(), bl()).checks.map(check => check.id);
+    const checks = new SiBlComparerService().compare(si(), bl(), { requiredPhrases: ["14 DAYS FREE DETENTION"] }).checks;
+    const ids = checks.map(check => check.id);
+    expect(ids).toEqual(expect.arrayContaining([...SI_BL_FIELDS.map(field => field.id).filter(id => plain.includes(id)),
+      "description", "vesselConsistency", "containerNumbers", "containerTotals", "phrase-0"]));
+    expect(ids.filter(id => !id.startsWith("phrase-"))).toEqual(expect.arrayContaining(plain));
     expect(checks.find(check => check.id === "description")?.status).toBe("matched");
   });
 
+  it("skips only the checks a customer switched off", () => {
+    const ids = new SiBlComparerService().compare(si(), bl(), { requiredPhrases: [], methods: { booking: "off", containerTotals: "off" } })
+      .checks.map(check => check.id);
+    expect(ids).not.toContain("booking");
+    expect(ids).not.toContain("containerTotals");
+    expect(ids).toEqual(expect.arrayContaining(["vessel", "containerNumbers", "description"]));
+    expect(CustomerProfileRules.parse({ name: "A", checks: ["vessel"], methods: { booking: "off" } }).methods).toEqual({ booking: "off" });
+  });
+
   it("finds required wording even when it wraps onto the next line, and reports absent wording", () => {
-    const checks = new SiBlComparerService().compare(si(), bl(), { checks: ["vessel"], requiredPhrases: [
+    const checks = new SiBlComparerService().compare(si(), bl(), { requiredPhrases: [
       "21 DAYS FREE TIME DEMURRAGE / DETENTION COMBINED AT DESTINATION", "14 DAYS FREE DETENTION",
     ] }).checks;
     expect(checks.find(check => check.id === "phrase-0")).toMatchObject({ status: "matched", blPage: 2 });
@@ -59,7 +72,7 @@ describe("forbidden BL wording", () => {
   const evergreen = () => structuredClone(evergreenDraft) as OcrPageModel[];
   const evergreenFixed = () => structuredClone(evergreenScan) as OcrPageModel[];
   const run = (bl: OcrPageModel[], forbiddenPhrases: { field: string | null; phrase: string }[]) =>
-    new SiBlComparerService().compare(bl, bl, { checks: ["vessel"], requiredPhrases: [], forbiddenPhrases }).checks
+    new SiBlComparerService().compare(bl, bl, { requiredPhrases: [], forbiddenPhrases }).checks
       .filter(check => check.id.startsWith("forbidden-"));
 
   it("reads one rule per line, with an optional box name before a colon", () => {

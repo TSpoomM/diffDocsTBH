@@ -27,6 +27,8 @@ export type SiBlFieldDef = {
   ignore?: string[];
   /** Leave the field out when the BL has no box for it (not every BL prints it). */
   optionalOnBl?: boolean;
+  /** Optional on a BL in general, but when the SI states it the BL must carry it (NETT on the SI → NET WEIGHT on the BL). */
+  neededWhenOnSi?: boolean;
   /** When a difference is expected sometimes and needs a person, not a red flag: the note to show. */
   differenceNeedsReview?: string;
 };

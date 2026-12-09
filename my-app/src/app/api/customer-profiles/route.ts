@@ -19,7 +19,7 @@ class CustomerProfilesRoute {
       if (!access.userId) return Response.json({ message: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
       return Response.json({ data: await customerProfileService.list() });
     } catch (error) {
-      return this.failure("GET /api/customer-profiles", error, "โหลดรายการตรวจของลูกค้าไม่สำเร็จ");
+      return this.failure("GET /api/customer-profiles", error, "โหลดกฎของลูกค้าไม่สำเร็จ");
     }
   }
 
@@ -28,9 +28,9 @@ class CustomerProfilesRoute {
       const access = await adminAuthService.getAccess(request);
       if (!access.isAdmin) return Response.json({ message: "เฉพาะ Admin เท่านั้น" }, { status: 403 });
       const profile = await customerProfileService.save(await request.json(), access.userId);
-      return Response.json({ data: profile, message: "บันทึกรายการตรวจเรียบร้อยแล้ว" });
+      return Response.json({ data: profile, message: "บันทึกกฎของลูกค้าเรียบร้อยแล้ว" });
     } catch (error) {
-      return this.failure("POST /api/customer-profiles", error, "บันทึกรายการตรวจไม่สำเร็จ");
+      return this.failure("POST /api/customer-profiles", error, "บันทึกกฎของลูกค้าไม่สำเร็จ");
     }
   }
 
@@ -39,9 +39,9 @@ class CustomerProfilesRoute {
       const access = await adminAuthService.getAccess(request);
       if (!access.isAdmin) return Response.json({ message: "เฉพาะ Admin เท่านั้น" }, { status: 403 });
       const profile = await customerProfileService.remove(await request.json(), access.userId);
-      return Response.json({ data: profile, message: "ลบรายการตรวจเรียบร้อยแล้ว" });
+      return Response.json({ data: profile, message: "ลบกฎของลูกค้าเรียบร้อยแล้ว" });
     } catch (error) {
-      return this.failure("DELETE /api/customer-profiles", error, "ลบรายการตรวจไม่สำเร็จ");
+      return this.failure("DELETE /api/customer-profiles", error, "ลบกฎของลูกค้าไม่สำเร็จ");
     }
   }
 }
