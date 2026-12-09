@@ -108,6 +108,16 @@ export const BL_FORM_TEMPLATES: BlFormTemplate[] = [
   } },
 ];
 
+/**
+ * Carriers whose BL forms the reader was built and tested on (fixtures in __fixtures__). Any other
+ * form is still read by its box titles, but a doubtful value there goes to a person, not a red flag.
+ */
+export const BL_CARRIERS: { name: string; detect: RegExp }[] = [
+  { name: "Evergreen", detect: /EVER\s*GREEN/gi },
+  { name: "ONE", detect: /OCEAN\s+NETWORK\s+EXPRESS/gi },
+  { name: "OOCL", detect: /\bOOCL\b|ORIENT\s+OVERSEAS/gi },
+];
+
 /** Other BL box headings: never compared, but they bound the boxes around them. */
 export const BL_OTHER_HEADINGS = [
   "PRE CARRIAGE BY", "FINAL DESTINATION",

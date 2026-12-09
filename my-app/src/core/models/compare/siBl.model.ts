@@ -1,3 +1,4 @@
+import type { BlCarrierModel } from "./blForm.model";
 import type { PageRect } from "./ocrPage.model";
 
 export type SiBlStatus = "matched" | "conflict" | "missing" | "review";
@@ -58,6 +59,8 @@ export type SiBlResult = {
   rules?: string[];
   /** What the left-hand document turned out to be: an SI, or a BL (e.g. a confirmed BL checked against a new draft). */
   referenceKind?: "SI" | "BL";
+  /** The BL form the reader recognised; an unknown one gets doubtful reads sent to a person. */
+  blForm?: BlCarrierModel;
   siPages: number;
   blPages: number;
   siSections?: SiSection[];

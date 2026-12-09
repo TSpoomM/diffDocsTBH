@@ -2,7 +2,7 @@
 
 import { ListBox } from "@heroui/react";
 import { Component, type Key, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, CircleCheck, CircleHelp, CircleX, Download, ListChecks, RotateCcw, ScanSearch, X, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleCheck, CircleHelp, CircleX, Download, Flag, ListChecks, RotateCcw, ScanSearch, X, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { PdfSide } from "@/core/models/compare/pdfViewer.model";
 import type { SiBlCheck, SiBlDiffPart, SiBlResult, SiBlStatus } from "@/core/models/compare/siBl.model";
 import { PdfFrame } from "@/components/compare/pdfFrame";
@@ -26,6 +26,10 @@ type SiBlWorkspaceProps = {
   onRestart: () => void;
   /** The rules of this comparison, changed beside the results (which update as they change). */
   rules?: { panel: ReactNode; count: number };
+  /** Opens the editor that teaches the system this BL's form (offered when the form is unknown). */
+  onTeachForm?: () => void;
+  /** Reports the selected check as read wrongly ("ระบบอ่านผิด"), so a developer can fix the reader. */
+  onReportMisread?: (check: SiBlCheck) => void;
 };
 
 type SiBlWorkspaceState = { filter: Filter; query: string; activeCheckId: string | null; activeSource: PdfSide | null; readingOpen: boolean; rulesOpen: boolean; listWidth: number };
@@ -216,7 +220,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
   }
 
   private renderSidebar() {
-    const { result, onToggleReviewed } = this.props;
+    const { result, onToggleReviewed, onReportMisread } = this.props;
     const { filter, query, activeCheckId } = this.state;
     const counts = this.summary.count(result);
     const list = this.visible();
@@ -273,9 +277,14 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
         </ListBox>}
       </div>
       <div className="grid gap-2 border-t border-separator px-3 py-2">
-        {active?.manual && <Checkbox isSelected={Boolean(active.reviewed)} onChange={() => onToggleReviewed(active.id)}>
-          หัวข้อ {index + 1} ตรวจแล้ว
-        </Checkbox>}
+        {active && (active.manual || onReportMisread) && <div className="flex flex-wrap items-center justify-between gap-2">
+          {active.manual ? <Checkbox isSelected={Boolean(active.reviewed)} onChange={() => onToggleReviewed(active.id)}>
+            หัวข้อ {index + 1} ตรวจแล้ว
+          </Checkbox> : <span />}
+          {onReportMisread && <Button size="sm" variant="ghost" className="text-muted" onPress={() => onReportMisread(active)}>
+            <Flag size={14} aria-hidden="true" />ระบบอ่านผิด
+          </Button>}
+        </div>}
         <div className="flex items-center gap-1">
           <span className="mr-auto text-sm text-muted tabular-nums" aria-live="polite">
             {active ? `หัวข้อ ${index + 1} จาก ${list.length}` : `${list.length} หัวข้อ`}
@@ -298,7 +307,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
   }
 
   render() {
-    const { result, siFile, blFile, context, onDownload, onRestart, rules } = this.props;
+    const { result, siFile, blFile, context, onDownload, onRestart, rules, onTeachForm } = this.props;
     const { activeCheckId, activeSource, readingOpen } = this.state;
     const rulesOpen = Boolean(rules && this.state.rulesOpen);
     // The PDFs outline only the checks in the chosen tab (search does not hide outlines).
@@ -343,6 +352,12 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
           </ul>
         </div>
       </header>
+      {result.blForm && !result.blForm.known && <div role="status"
+        className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+        <TriangleAlert size={16} aria-hidden="true" className="shrink-0 text-amber-600" />
+        <span>ระบบยังไม่รู้จักฟอร์ม BL ของสายเรือนี้ อาจอ่านค่าผิดช่อง ค่าที่ดูผิดปกติจะอยู่ในแท็บ “ให้คนตรวจ”</span>
+        {onTeachForm && <Button size="sm" variant="secondary" onPress={onTeachForm}>สอนฟอร์มนี้</Button>}
+      </div>}
       <div className={`grid min-h-0 flex-1 ${rulesOpen ? "xl:grid-cols-[var(--list-width)_minmax(0,1fr)_minmax(0,1fr)_22rem]" : "xl:grid-cols-[var(--list-width)_minmax(0,1fr)_minmax(0,1fr)]"}`}
         style={{ "--list-width": `${this.state.listWidth}px` } as React.CSSProperties}>
         {this.renderSidebar()}

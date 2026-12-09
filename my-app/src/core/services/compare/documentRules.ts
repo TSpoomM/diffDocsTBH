@@ -82,7 +82,7 @@ export class DocumentRules {
    */
   static build(rules: DocumentRule[], selected: Iterable<string>, phrasesText = "", overrides: MethodOverrides = {}): CompareProfile {
     const on = new Set(selected);
-    const profile: Required<Omit<CompareProfile, "spellingWords">> = { requiredPhrases: [], forbiddenPhrases: [], methods: {}, headingRules: [], checklist: [] };
+    const profile: Required<Omit<CompareProfile, "spellingWords" | "blForms">> = { requiredPhrases: [], forbiddenPhrases: [], methods: {}, headingRules: [], checklist: [] };
     for (const { rule } of rules.filter(candidate => on.has(candidate.id))) {
       profile.requiredPhrases.push(...rule.requiredPhrases ?? []);
       profile.forbiddenPhrases.push(...rule.forbiddenPhrases ?? []);

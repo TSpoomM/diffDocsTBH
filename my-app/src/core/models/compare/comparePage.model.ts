@@ -1,4 +1,5 @@
-import type { SiBlResult } from "./siBl.model";
+import type { BlFormModel } from "./blForm.model";
+import type { SiBlCheck, SiBlResult } from "./siBl.model";
 import type { SpellingWord } from "./spellingWord.model";
 import type { DocumentRule, MethodOverrides } from "@/core/services/compare/documentRules";
 
@@ -23,6 +24,12 @@ export type ComparePageState = {
   /** The spelling check's shared word list, and its dialog. */
   spellingWords: SpellingWord[];
   wordsOpen: boolean;
+  /** BL forms people taught, applied to every comparison. */
+  blForms: BlFormModel[];
+  /** The editor that teaches the form of the BL being checked. */
+  teachOpen: boolean;
+  /** The check being reported as read wrongly, and the reporter's words. */
+  misread: { check: SiBlCheck; correctValue: string; comment: string; sending: boolean } | null;
   newWord: string;
   savingWord: boolean;
   isBusy: boolean;

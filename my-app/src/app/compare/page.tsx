@@ -4,11 +4,15 @@ import type { ComparePageState } from "@/core/models/compare/comparePage.model";
 import { Component, type ReactNode } from "react";
 import { ArrowLeftRight, BookA, Info, ListChecks, ScanSearch, X } from "lucide-react";
 
+import { BlFormEditor } from "@/components/compare/blFormEditor";
 import { FilePicker } from "@/components/compare/filePicker";
 import { SiBlWorkspace } from "@/components/compare/siBlWorkspace";
 import { Button, Checkbox, Disclosure, Input, Modal, Select, Spinner, TextArea, Toast } from "@/components/ui";
 import type { CheckMethod } from "@/core/models/compare/customerProfile.model";
+import type { BlFormModel } from "@/core/models/compare/blForm.model";
 import type { SpellingWord } from "@/core/models/compare/spellingWord.model";
+import { blFormApiService } from "@/core/services/client/blForm-api.service";
+import { misreadReportApiService } from "@/core/services/client/misreadReport-api.service";
 import { spellingWordApiService } from "@/core/services/client/spellingWord-api.service";
 import { BlSpelling } from "@/core/services/compare/blSpelling";
 import { CompareService, type SiBlPages } from "@/core/services/compare/compare.service";
@@ -38,6 +42,9 @@ class ComparePage extends Component<object, ComparePageState> {
     rulesOpen: false,
     spellingWords: [],
     wordsOpen: false,
+    blForms: [],
+    teachOpen: false,
+    misread: null,
     newWord: "",
     savingWord: false,
     mainFile: null,
@@ -54,6 +61,66 @@ class ComparePage extends Component<object, ComparePageState> {
     // Without the shared list the spelling check still knows its own words.
     spellingWordApiService.list().then(spellingWords => this.setState({ spellingWords })).catch(error =>
       Toast.warning("โหลดคำศัพท์ที่เพิ่มไว้ไม่ได้ ระบบใช้คำศัพท์ของระบบไปก่อน", { description: error instanceof Error ? error.message : undefined }));
+    // Without the taught forms the reader still knows the carriers it was built for.
+    blFormApiService.list().then(blForms => this.setState({ blForms }, this.refresh)).catch(error =>
+      Toast.warning("โหลดฟอร์มสายเรือที่สอนไว้ไม่ได้", { description: error instanceof Error ? error.message : undefined }));
+  }
+
+  /** A form taught from the results: used at once on the BL being checked. */
+  private formTaught = (form: BlFormModel) => {
+    this.setState(({ blForms }) => ({ teachOpen: false, blForms: [...blForms.filter(entry => entry.id !== form.id), form] }), this.refresh);
+  };
+
+  /** Sends the reported check with both documents as read, so it can be replayed as a test. */
+  private sendMisread = async () => {
+    const { misread, siBlResult, comparedNames } = this.state;
+    if (!misread || !this.pages) return;
+    this.setState({ misread: { ...misread, sending: true } });
+    try {
+      const { check, correctValue, comment } = misread;
+      await misreadReportApiService.send({ checkId: check.id, checkLabel: check.label, status: check.status,
+        expected: check.expected, actual: check.actual, correctValue, comment, carrier: siBlResult?.blForm?.name ?? null,
+        siFile: comparedNames.main, blFile: comparedNames.other, pages: this.pages });
+      Toast.success("ส่งรายงานแล้ว ขอบคุณครับ", { description: "ทีมพัฒนาจะใช้เอกสารชุดนี้แก้การอ่านให้ถูก" });
+      this.setState({ misread: null });
+    } catch (error) {
+      Toast.error(error, "ส่งรายงานไม่สำเร็จ");
+      this.setState(({ misread: current }) => ({ misread: current && { ...current, sending: false } }));
+    }
+  };
+
+  private renderMisreadModal() {
+    const { misread } = this.state;
+    const update = (change: Partial<NonNullable<ComparePageState["misread"]>>) =>
+      this.setState(({ misread: current }) => ({ misread: current && { ...current, ...change } }));
+    return <Modal isOpen={Boolean(misread)} onOpenChange={open => { if (!open) this.setState({ misread: null }); }} size="md"
+      title="แจ้งว่าระบบอ่านผิด"
+      footer={<>
+        <Button variant="ghost" onPress={() => this.setState({ misread: null })}>ยกเลิก</Button>
+        <Button variant="primary" isPending={misread?.sending} onPress={() => void this.sendMisread()}>ส่งรายงาน</Button>
+      </>}>
+      {misread && <div className="grid gap-4">
+        <dl className="grid gap-2 rounded-lg bg-surface-secondary p-3 text-sm">
+          <div><dt className="text-xs text-muted">หัวข้อ</dt><dd className="font-medium">{misread.check.label}</dd></div>
+          {misread.check.expected && <div><dt className="text-xs text-muted">SI / กฎ</dt><dd className="line-clamp-3 break-words">{misread.check.expected}</dd></div>}
+          <div><dt className="text-xs text-muted">ระบบอ่านจาก BL ได้</dt><dd className="line-clamp-3 break-words">{misread.check.actual || "(ไม่พบ)"}</dd></div>
+        </dl>
+        <TextArea label="ใน BL จริงเขียนว่า" rows={2} value={misread.correctValue} placeholder="พิมพ์ค่าที่ถูกต้อง (ถ้ามี)"
+          onChange={value => update({ correctValue: value })} />
+        <TextArea label="อธิบายเพิ่ม" rows={2} value={misread.comment} placeholder="เช่น ระบบอ่านช่อง Notify มาปนกับ Consignee"
+          onChange={value => update({ comment: value })} />
+        <p className="text-xs text-muted">ระบบจะส่งข้อความที่อ่านได้จาก SI และ BL ชุดนี้ไปด้วย เพื่อให้ทีมพัฒนาทดสอบซ้ำได้ (ไม่ได้ส่งไฟล์ PDF)</p>
+      </div>}
+    </Modal>;
+  }
+
+  private renderTeachModal() {
+    const { teachOpen, otherFile } = this.state;
+    return <Modal isOpen={teachOpen && Boolean(otherFile)} onOpenChange={open => this.setState({ teachOpen: open })} size="full" scroll="inside"
+      title="สอนฟอร์ม BL ของสายเรือนี้">
+      {teachOpen && otherFile && <BlFormEditor file={otherFile} pages={this.pages?.bl}
+        onSaved={this.formTaught} onCancel={() => this.setState({ teachOpen: false })} />}
+    </Modal>;
   }
 
   private addWord = async () => {
@@ -164,10 +231,11 @@ class ComparePage extends Component<object, ComparePageState> {
 
   /** The checks on the text already read, with the rules as they are now. */
   private evaluate(pages: SiBlPages) {
-    const { expectedHeadingsText, rules, selectedRules, phrasesText, spellingWords, methodOverrides } = this.state;
+    const { expectedHeadingsText, rules, selectedRules, phrasesText, spellingWords, methodOverrides, blForms } = this.state;
     return this.service.evaluateSiBl(pages,
       [...new Set(expectedHeadingsText.split(/\r?\n/).map(value => value.trim()).filter(Boolean))],
-      { profile: { ...DocumentRules.build(rules, selectedRules, phrasesText, methodOverrides), spellingWords: spellingWords.map(entry => entry.word) },
+      { profile: { ...DocumentRules.build(rules, selectedRules, phrasesText, methodOverrides), spellingWords: spellingWords.map(entry => entry.word),
+        blForms: blForms.map(({ carrier, keywords, page, boxes }) => ({ carrier, keywords, page, boxes })) },
         labels: DocumentRules.describe(rules, selectedRules, phrasesText, methodOverrides) });
   }
 
@@ -400,6 +468,8 @@ class ComparePage extends Component<object, ComparePageState> {
         <SiBlWorkspace result={siBlResult} siFile={mainFile} blFile={otherFile}
           onDownload={this.downloadReport} onToggleReviewed={this.toggleReviewed}
           onRestart={() => this.setState({ siBlResult: null })}
+          onTeachForm={() => this.setState({ teachOpen: true })}
+          onReportMisread={check => this.setState({ misread: { check, correctValue: "", comment: "", sending: false } })}
           context={<>
             {siBlResult.referenceKind === "BL" ? "เทียบ BL ต้นฉบับกับ BL ที่ตรวจ" : "เทียบ SI กับ BL"}{" · "}
             ตรวจทุกหัวข้อ{siBlResult.rules?.length ? <> + <span className="font-semibold text-foreground"
@@ -410,6 +480,8 @@ class ComparePage extends Component<object, ComparePageState> {
             {this.renderExtras(true)}
           </div> }} />
         {this.renderWordsModal()}
+        {this.renderTeachModal()}
+        {this.renderMisreadModal()}
       </main>;
     }
 

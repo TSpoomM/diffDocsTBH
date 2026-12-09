@@ -1,6 +1,8 @@
+import type { TaughtBlForm } from "@/core/models/compare/blForm.model";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import type { DetectedHeading } from "@/core/models/compare/siBl.model";
 import type { BlFieldValue, BlFormTemplate, BoxRect, Located, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
+import { BlForms } from "./blForms";
 import { DocLayoutService } from "./docLayout.service";
 import { PhrasePattern } from "./phrasePattern";
 import { BL_FORM_TEMPLATES, BL_GOODS_HEADINGS, BL_NOT_HEADINGS, BL_OTHER_HEADINGS, SHIPPED_ON_BOARD, SI_BL_FIELDS } from "./siBlFields";
@@ -57,7 +59,8 @@ export class BlFieldExtractorService {
     return length(segment.run.spans.filter(span => span.item.fontName === font)) > length(segment.run.spans) / 2;
   }
 
-  read(pages: OcrPageModel[]): BlDocument {
+  /** `forms`: forms people taught; one that fits this BL decides where its boxes are. */
+  read(pages: OcrPageModel[], forms: TaughtBlForm[] = []): BlDocument {
     const segments = pages.flatMap(page => this.layout.segments(page));
     const aliasHeadings = segments.filter(segment => BlFieldExtractorService.isAliasHeading(segment.text));
     const font = BlFieldExtractorService.headingFont(segments, aliasHeadings);
@@ -66,7 +69,28 @@ export class BlFieldExtractorService {
     const headings = new Set(font ? [...segments.filter(segment => BlFieldExtractorService.mostlyInFont(segment, font)), ...aliasHeadings] :
       aliasHeadings);
     return { segments, headings, blocks: this.layout.blocks(segments), rows: this.layout.rows(segments),
-      template: BlFieldExtractorService.template(pages) };
+      template: BlFieldExtractorService.template(pages, forms) };
+  }
+
+  /**
+   * What each drawn box of a form being taught reads, before it is saved (keywords not needed):
+   * the person sees at once whether a box catches the value and nothing else.
+   */
+  previewForm(pages: OcrPageModel[], form: TaughtBlForm): Record<string, string> {
+    const doc: BlDocument = { ...this.read(pages), template: { ...BlForms.template(form), detect: /(?:)/ } };
+    return Object.fromEntries(Object.keys(form.boxes).flatMap(id => {
+      const field = SI_BL_FIELDS.find(candidate => candidate.id === id);
+      return field ? [[id, this.fromTemplate(doc, field)?.run.text ?? ""]] : [];
+    }));
+  }
+
+  /** True when the text holds another box's title ("PORT OF LOADING"): a sign the value was read past its box. */
+  static mentionsHeading(text: string): boolean {
+    const value = ` ${DocLayoutService.normalize(text)} `;
+    return BlFieldExtractorService.ALIASES.some(alias => {
+      const key = DocLayoutService.normalize(alias);
+      return key.includes(" ") && value.includes(` ${key} `);
+    });
   }
 
   /** True for a bill of lading (or sea waybill), false for a shipping instruction. */
@@ -76,8 +100,13 @@ export class BlFieldExtractorService {
     return /BILL\s+OF\s+LADING|SEA\s*WAY\s*BILL/i.test(text);
   }
 
-  /** A known printed form, recognised only on pages read by OCR (a text-layer draft has its own layout). */
-  private static template(pages: OcrPageModel[]): BlFormTemplate | undefined {
+  /**
+   * A taught form, on any page; else a built-in printed form, recognised only on pages read by OCR
+   * (a text-layer draft has its own layout and is read by its box titles).
+   */
+  private static template(pages: OcrPageModel[], forms: TaughtBlForm[]): BlFormTemplate | undefined {
+    const taught = BlForms.taught(pages, forms);
+    if (taught) return BlForms.template(taught);
     const scanned = pages.filter(page => page.textItems?.length && page.textItems.every(item => !item.fontName));
     const text = scanned.map(page => page.text).join(" ");
     return BL_FORM_TEMPLATES.find(template => template.detect.test(text) &&
@@ -95,7 +124,9 @@ export class BlFieldExtractorService {
     const box = doc.template?.boxes[field.id];
     if (!doc.template || !box) return null;
     const page = doc.template.page;
-    const content = doc.segments.filter(segment => segment.page === page && BlFieldExtractorService.inside(segment, box));
+    // A person drawing a box often takes in its printed title too; the title is not the value.
+    const content = doc.segments.filter(segment => segment.page === page && BlFieldExtractorService.inside(segment, box) &&
+      !(doc.template?.taught && doc.headings.has(segment)));
     if (!content.length) return { run: { text: "", spans: [] }, page, located: [], emptyBox: { page, rect: box } };
     const run = DocLayoutService.joinRuns(DocLayoutService.readingOrder(content).map(segment => segment.run));
     return { run, page, located: DocLayoutService.locateAll(run) };

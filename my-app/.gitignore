@@ -39,3 +39,6 @@ yarn.lock
 bun.lockb
 
 !.env.example
+
+# Real customer samples (SI / BL): confidential, kept local only
+/src/FileFor100Per/

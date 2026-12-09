@@ -67,6 +67,20 @@ export class CompareService {
     }
   }
 
+  /** One BL's text (OCR for scanned pages), for teaching its form. */
+  async readBl(file: File, onStatus: (status: string) => void): Promise<OcrPageModel[]> {
+    try {
+      onStatus("กำลังอ่าน BL…");
+      return await this.pdfText.read(file, async (pages) => {
+        onStatus("BL เป็นไฟล์สแกน กำลังอ่านด้วย OCR…");
+        await this.ocr.open();
+        return this.ocr.recognizePdf(file, (progress) => onStatus(`OCR หน้า ${progress.page}/${progress.totalPages}`), pages);
+      });
+    } finally {
+      await this.ocr.close();
+    }
+  }
+
   /**
    * The checks on text already read: fast, so the results page reruns it each time a rule is changed.
    * The pages are copied first because the checks annotate what they read.

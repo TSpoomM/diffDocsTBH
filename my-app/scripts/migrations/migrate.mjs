@@ -45,6 +45,9 @@ const STEPS = [
     ready: () => columnExists("tb_customer_check_profile", "check_methods") },
   { name: "tb_customer_check_profile_log", file: "./006_customer_check_profile_log.sql", ready: () => tableExists("tb_customer_check_profile_log") },
   { name: "tb_action_log", file: "./007_action_log.sql", ready: () => tableExists("tb_action_log") },
+  { name: "tb_spelling_word", file: "./008_spelling_word.sql", ready: () => tableExists("tb_spelling_word") },
+  { name: "tb_bl_form", file: "./009_bl_form.sql", ready: () => tableExists("tb_bl_form") },
+  { name: "tb_misread_report", file: "./010_misread_report.sql", ready: () => tableExists("tb_misread_report") },
 ];
 
 /** Tables this app reads but does not own (shared with other TBH systems): reported, never created. */

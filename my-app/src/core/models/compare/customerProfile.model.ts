@@ -1,3 +1,4 @@
+import type { TaughtBlForm } from "./blForm.model";
 import type { Located } from "./siBlField.model";
 
 /** Wording the BL must not carry: anywhere (`field` null) or inside one box, e.g. TEL in the shipper box. */
@@ -72,6 +73,8 @@ export type CustomerProfileLog = {
 export type CompareProfile = Pick<CustomerProfile, "requiredPhrases"> & Partial<Pick<CustomerProfile, "forbiddenPhrases" | "methods" | "headingRules" | "checklist">> & {
   /** Words people added to the spelling check (see BlSpelling). */
   spellingWords?: string[];
+  /** BL forms people taught (see BlForms). */
+  blForms?: TaughtBlForm[];
 };
 
 /** One heading found in a sample SI, what was under it, and the check it leads to (if any). */

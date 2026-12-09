@@ -41,7 +41,9 @@ export type BoxRect = { x: number; y: number; width: number; height: number };
  * titles (stamps, OCR noise), but the form layout never moves, so for a recognised form
  * the box is found by position instead of by title.
  */
-export type BlFormTemplate = { carrier: string; detect: RegExp; page: number; boxes: Record<string, BoxRect> };
+export type BlFormTemplate = { carrier: string; detect: RegExp; page: number; boxes: Record<string, BoxRect>;
+  /** Drawn by a person on this form: applies to text-layer pages too, not only scans. */
+  taught?: boolean };
 
 /** A value read from one document, plus where it was read. */
 /** `heading`: where the field's own title is (SHIPPER, Port of Loading), when the value was read under one. */

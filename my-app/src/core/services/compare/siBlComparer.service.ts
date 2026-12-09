@@ -5,6 +5,7 @@ import type { BlFieldValue, FieldValue, LayoutItem, Located, Segment, SiBlFieldD
 import { BlConsistencyService, type ReferenceTotals } from "./blConsistency.service";
 import { BlSpelling } from "./blSpelling";
 import { BlFieldExtractorService, type BlDocument } from "./blFieldExtractor.service";
+import { BlForms } from "./blForms";
 import { ContinuationService } from "./continuation.service";
 import { PhrasePattern } from "./phrasePattern";
 import { DocLayoutService } from "./docLayout.service";
@@ -62,10 +63,13 @@ export class SiBlComparerService {
    * Status from a word diff: SI words absent from the BL conflict; BL-only words need a look.
    * On a scanned BL, near-identical word pairs (HAOHUA / HAQOHUA) need a look rather than conflict.
    */
-  private static diffStatus(ops: DiffOp[], ocr = false): { status: SiBlStatus; ocrDoubt: boolean } {
+  private static diffStatus(ops: DiffOp[], ocr = false, plurals = false): { status: SiBlStatus; ocrDoubt: boolean; plural: boolean } {
     const explained = ocr ? SiBlValueService.ocrLookalikes(ops) : new Set<number>();
-    if (ops.some((op, index) => op.op === "missing" && !explained.has(index))) return { status: "conflict", ocrDoubt: false };
-    return { status: ops.some(op => op.op !== "same") ? "review" : "matched", ocrDoubt: explained.size > 0 };
+    const twins = plurals ? SiBlComparerService.pluralTwins(ops) : new Set<number>();
+    if (ops.some((op, index) => op.op === "missing" && !explained.has(index) && !twins.has(index))) {
+      return { status: "conflict", ocrDoubt: false, plural: false };
+    }
+    return { status: ops.some(op => op.op !== "same") ? "review" : "matched", ocrDoubt: explained.size > 0, plural: twins.size > 0 };
   }
 
   private static joinNotes(...notes: (string | undefined)[]): string | undefined {
@@ -321,6 +325,19 @@ export class SiBlComparerService {
       a.segments.length - b.segments.length);
   }
 
+  /** A word without its plural S (PALLETS -> PALLET); codes and short words are left alone. */
+  private static stem(key: string): string {
+    return /^[A-Z]{4,}S$/.test(key) ? key.slice(0, -1) : key;
+  }
+
+  /** Missing SI words whose singular or plural is what the BL has instead (PALLET / PALLETS): a look, not an error. */
+  private static pluralTwins(ops: DiffOp[]): Set<number> {
+    const extra = new Set(ops.filter(op => op.op === "extra").map(op => SiBlComparerService.stem(op.bl!.key)));
+    return new Set(ops.flatMap((op, index) => op.op === "missing" && extra.has(SiBlComparerService.stem(op.si!.key)) ? [index] : []));
+  }
+
+  private static readonly PLURAL_NOTE = "บางคำต่างกันแค่เอกพจน์/พหูพจน์ (เช่น PALLET / PALLETS) โปรดตรวจว่ายอมรับได้";
+
   /** Share of words two texts have in common, in order (1 = same words). */
   private static similarity(a: string[], b: string[]): number {
     return a.length + b.length ? 2 * SiBlValueService.coverage(a, b) * a.length / (a.length + b.length) : 0;
@@ -346,10 +363,14 @@ export class SiBlComparerService {
     }
     const elsewhere = this.blReader.findPhrase(blDoc, line.text);
     if (elsewhere) return { kind: "moved", si: line, bl: elsewhere.run, located: elsewhere.located, segments: [] };
-    const lineKeys = SiBlValueService.tokens(line.text).map(token => token.key);
-    const best = windows.map(window => ({ window,
-      score: SiBlComparerService.similarity(lineKeys, SiBlValueService.tokens(window.run.text).map(token => token.key)) }))
-      .sort((a, b) => b.score - a.score || a.window.segments.length - b.window.segments.length)[0];
+    // Scored with plurals folded (the SI's "160 PALLET" is the BL's "160 SHRINKWRAPPED PALLETS", not a lone
+    // "PALLET" line), and on a tie the window holding more of the line's words wins.
+    const stems = (text: string) => SiBlValueService.tokens(text).map(token => SiBlComparerService.stem(token.key));
+    const lineKeys = stems(line.text);
+    const best = windows.map(window => {
+      const keys = stems(window.run.text);
+      return { window, score: SiBlComparerService.similarity(lineKeys, keys), coverage: SiBlValueService.coverage(lineKeys, keys) };
+    }).sort((a, b) => b.score - a.score || b.coverage - a.coverage || a.window.segments.length - b.window.segments.length)[0];
     if (!best || best.score < 0.5) return { kind: "missing", si: line, located: [], segments: [] };
     const ops = SiBlValueService.diff(SiBlValueService.tokens(line.text), SiBlValueService.tokens(best.window.run.text));
     return { kind: "changed", si: line, bl: best.window.run, ops, located: DocLayoutService.locateAll(best.window.run),
@@ -390,6 +411,7 @@ export class SiBlComparerService {
       const moved: string[] = [];
       let status: SiBlStatus = extras.length ? "review" : "matched";
       let ocrDoubt = false;
+      let plural = false;
       const worsen = (next: SiBlStatus) => { if (rank[next] > rank[status]) status = next; };
       for (const match of matches) {
         const exactResult = strict && match.kind === "matched" ? ExactTextService.compare(match.si, match.bl!) : null;
@@ -417,9 +439,10 @@ export class SiBlComparerService {
           diff.push({ kind: "missing", text: match.si.text });
           evidence.si.push(...DocLayoutService.locateAll(match.si));
         } else {
-          const lineStatus = SiBlComparerService.diffStatus(match.ops!, SiBlComparerService.isOcr(match.bl!));
+          const lineStatus = SiBlComparerService.diffStatus(match.ops!, SiBlComparerService.isOcr(match.bl!), true);
           worsen(lineStatus.status);
           ocrDoubt ||= lineStatus.ocrDoubt;
+          plural ||= lineStatus.plural;
           diff.push(...SiBlValueService.parts(match.ops!, match.si.text, match.bl!.text));
           missingWords.push(...match.ops!.filter(op => op.op === "missing").map(op => match.si.text.slice(op.si!.start, op.si!.end)));
           extraWords.push(...match.ops!.filter(op => op.op === "extra").map(op => match.bl!.text.slice(op.bl!.start, op.bl!.end)));
@@ -439,7 +462,7 @@ export class SiBlComparerService {
         missingWords.length ? `คำใน SI ที่ไม่มีใน BL ที่ตรวจ: ${missingWords.join(" ")}` : undefined,
         extraWords.length ? `คำใน BL ที่ตรวจที่ไม่มีใน SI: ${extraWords.join(" ")}` : undefined,
         moved.length ? `พบใน BL แต่อยู่นอกตารางสินค้า (เช่นช่อง Consignee) โปรดตรวจว่ายอมรับได้: ${moved.join(" / ")}` : undefined,
-        ocrDoubt ? SiBlComparerService.OCR_NOTE : undefined);
+        ocrDoubt ? SiBlComparerService.OCR_NOTE : undefined, plural ? SiBlComparerService.PLURAL_NOTE : undefined);
       const allEvidence = { si: matches.flatMap(match => DocLayoutService.locateAll(match.si)), bl: found.flatMap(match => match.located) };
       return SiBlComparerService.check({ ...base, status, diff: status === "matched" ? undefined : diff, note }, section.page,
         status === "matched" ? allEvidence : evidence, status === "matched" ? undefined : allEvidence);
@@ -654,6 +677,24 @@ export class SiBlComparerService {
     ];
   }
 
+  static readonly UNKNOWN_FORM_NOTE = "ฟอร์ม BL นี้ระบบยังไม่รู้จัก อาจอ่านค่าผิดช่อง โปรดตรวจด้วยคน (สอนฟอร์มนี้ได้ที่หน้า \"ฟอร์มสายเรือ\")";
+
+  /**
+   * On a BL form the reader has not been tested on, a field difference that looks like a misread
+   * (another box's title in the value, a value far longer than the SI's, several figures in one
+   * figure box) is sent to a person instead of flagged: a wrong red flag costs more trust than a check.
+   */
+  private static unknownFormCheck(check: SiBlCheck): SiBlCheck {
+    const field = SI_BL_FIELDS.find(candidate => candidate.id === check.id);
+    if (!field || check.status !== "conflict" || !check.actual) return check;
+    const length = (text: string) => DocLayoutService.normalize(text).length;
+    const figures = check.actual.match(/\d[\d,]*(?:\.\d+)?/g)?.length ?? 0;
+    const doubtful = BlFieldExtractorService.mentionsHeading(check.actual) ||
+      length(check.actual) > Math.max(40, length(check.expected) * 2) ||
+      ((field.kind === "number" || field.kind === "count") && figures > 1);
+    return doubtful ? { ...check, status: "review", note: SiBlComparerService.joinNotes(check.note, SiBlComparerService.UNKNOWN_FORM_NOTE) } : check;
+  }
+
   /**
    * Runs every check, always. `profile` only adds the rules ticked for this comparison: required and
    * forbidden BL wording, a checklist, extra SI headings, and a stricter or manual way for some checks.
@@ -662,10 +703,11 @@ export class SiBlComparerService {
    * draft; a BL reference is read box by box like the BL it is compared with.
    */
   compare(si: OcrPageModel[], bl: OcrPageModel[], profile?: CompareProfile): SiBlResult {
-    const blDoc = this.blReader.read(bl);
+    const blDoc = this.blReader.read(bl, profile?.blForms);
+    const blForm = BlForms.carrier(bl, profile?.blForms);
     const referenceIsBl = BlFieldExtractorService.looksLikeBl(si);
     const siDoc = referenceIsBl ? null : this.siReader.read(si);
-    const refDoc = referenceIsBl ? this.blReader.read(si) : null;
+    const refDoc = referenceIsBl ? this.blReader.read(si, profile?.blForms) : null;
     const siGoods = siDoc ? this.siReader.goods(si, siDoc) : [];
     const siContinuation = ContinuationService.siBlocks(siGoods);
     const continued = new Set(siContinuation.flatMap(block => block.lines));
@@ -713,12 +755,13 @@ export class SiBlComparerService {
       ...this.checkForbidden(profile?.forbiddenPhrases ?? [], blDoc),
       ...this.checkSpelling(blDoc, si.map(page => page.text).join("\n"), new Set(phrases.items), profile?.spellingWords ?? []),
       ...(siDoc ? this.checkHeadingRules(profile?.headingRules ?? [], siDoc, blDoc) : []),
-    ].filter(check => method(SiBlComparerService.checkIdOf(check.id)) !== "off")
+    ].map(check => blForm.known ? check : SiBlComparerService.unknownFormCheck(check))
+      .filter(check => method(SiBlComparerService.checkIdOf(check.id)) !== "off")
       .map(check => method(SiBlComparerService.checkIdOf(check.id)) === "manual" ? SiBlComparerService.manual(check) : check);
     const reference = refDoc ? this.blReader.headings(refDoc) : this.siReader.headings(siDoc!).map(heading => ({
       page: heading.label.page, title: heading.title, value: heading.value?.run.text.trim() ?? "", fieldId: heading.fieldId,
     }));
-    return { checks, siPages: si.length, blPages: bl.length, referenceKind: referenceIsBl ? "BL" : "SI",
+    return { checks, blForm, siPages: si.length, blPages: bl.length, referenceKind: referenceIsBl ? "BL" : "SI",
       headings: { reference, bl: this.blReader.headings(blDoc) } };
   }
 }

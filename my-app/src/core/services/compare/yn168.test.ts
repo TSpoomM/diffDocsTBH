@@ -33,6 +33,13 @@ describe("YN.168 (OOCL): the draft the reviewer accepted", () => {
     expect(notify?.note).toContain("32-8562");
   });
 
+  it("finds the SI's '160 PALLET' in the BL's '160 SHRINKWRAPPED PALLETS', for a person to look at rather than a red flag", () => {
+    const description = find(checks, "description");
+    expect(description?.status).toBe("review");
+    expect(description?.note).toContain("PALLET / PALLETS");
+    expect(description?.note).not.toContain("ไม่มีใน BL ที่ตรวจ: 160");
+  });
+
   it("accepts the notation with the date after the port, OOCL's agent wording, and 'charged' in the clauses", () => {
     expect(find(checks, "onboardNotation")?.status).toBe("matched");
     expect(find(checks, "checklist-1")?.status).toBe("review");
