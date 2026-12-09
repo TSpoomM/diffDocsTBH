@@ -273,6 +273,30 @@ export class SiBlComparerService {
     });
   }
 
+  /** The port box an empty place-of-receipt / place-of-delivery box stands for on a port-to-port BL. */
+  private static readonly PORT_OF: Record<string, string> = { receipt: "loading", delivery: "discharge" };
+
+  /**
+   * MAERSK leaves "Place of Receipt" and "Place of Delivery" empty on a port-to-port BL ("Applicable only
+   * when document used as Multimodal Transport B/L"). When the SI's place is the same as its port and the
+   * BL's port box shows it, the empty box is right; otherwise a person decides. Null: not that case.
+   */
+  private portToPort(field: SiBlFieldDef, si: FieldValue, ref: Reference, blDoc: BlDocument): SiBlCheck | null {
+    const portId = SiBlComparerService.PORT_OF[field.id];
+    if (!portId || !field.optionalOnBl) return null;
+    const portField = SI_BL_FIELDS.find(candidate => candidate.id === portId)!;
+    const siPort = ref.field(portField);
+    const blPort = this.blReader.field(blDoc, portField, siPort?.run.text);
+    const same = (a?: string, b?: string) => Boolean(a && b) &&
+      SiBlValueService.diff(SiBlValueService.tokens(a!, field.ignore), SiBlValueService.tokens(b!, field.ignore)).every(op => op.op === "same");
+    const expected = si.run.text.trim();
+    const matched = same(expected, siPort?.run.text) && same(expected, blPort?.run.text);
+    return SiBlComparerService.check({ id: field.id, label: field.label, expected, actual: "", status: matched ? "matched" : "review",
+      note: matched ? `BL เว้นช่องนี้ว่าง (ขนส่งแบบ port-to-port) และช่อง ${portField.label} ใน BL เป็นค่าเดียวกัน` :
+        `BL เว้นช่องนี้ว่าง (ขนส่งแบบ port-to-port) แต่${ref.name.trim()}ระบุ ${expected} ซึ่งไม่ใช่ท่าเรือเดียวกัน โปรดตรวจด้วยคน` },
+    si.page, { si: si.located, bl: blPort?.located ?? [] });
+  }
+
   private checkField(field: SiBlFieldDef, ref: Reference, blDoc: BlDocument, method: CheckMethod = "auto"): SiBlCheck[] {
     let si = ref.field(field);
     if (!si) return [];
@@ -285,6 +309,8 @@ export class SiBlComparerService {
       const run = DocLayoutService.joinRuns([si.run, ...ref.unclaimed!]);
       si = { ...si, run, located: [...si.located, ...ref.unclaimed!.flatMap(line => DocLayoutService.locateAll(line))] };
     }
+    const portToPort = bl && !bl.run.text.trim() ? this.portToPort(field, si, ref, blDoc) : null;
+    if (portToPort) return [SiBlComparerService.withHeadings(portToPort, si, bl)];
     if (bl) return [SiBlComparerService.withHeadings(this.compareField(field, si, bl, ref.name, method), si, bl)];
     // Optional boxes the SI states are still needed (YY.156 draft 1 left out the NET WEIGHT line the SI asks for).
     if (field.optionalOnBl && field.neededWhenOnSi) {
@@ -613,7 +639,10 @@ export class SiBlComparerService {
    */
   private checkSpelling(blDoc: BlDocument, referenceText: string, reported: Set<LayoutItem>, added: string[]): SiBlCheck[] {
     const lines = blDoc.segments.filter(segment => !blDoc.headings.has(segment) && !segment.run.spans.some(span => reported.has(span.item)));
-    const suspects = BlSpelling.suspects(lines.flatMap(segment => BlSpelling.words(segment.text)), referenceText, added);
+    // Words as printed: pieces drawn touching are one word ("CN.IMPOR" + "T@MAERSK.COM" on MAERSK), and
+    // e-mail addresses and links are not words.
+    const printed = (segment: Segment) => ExactTextService.layout(segment.run).text.replace(/\S*(?:@|:\/\/|www\.)\S*/gi, " ");
+    const suspects = BlSpelling.suspects(lines.flatMap(segment => BlSpelling.words(printed(segment))), referenceText, added);
     return suspects.map(({ word, suggestion, inReference }, index) => {
       const found = lines.map(segment => BlFieldExtractorService.findPhraseIn([segment.run], word, true)).find(Boolean);
       // On a scan the misspelling is more often OCR's (JOADING, CARZIER on KMTC, YY.163) than the carrier's;

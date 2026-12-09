@@ -28,6 +28,12 @@ SHANGHAI QINGDAO NINGBO TIANJIN XIAMEN SHENZHEN GUANGZHOU DALIAN SHANDONG ZHEJIA
 PENANG MALAYSIA KLANG SONGKHLA HATYAI THAILAND BANGKOK VIETNAM CHENNAI PRADESH SINGAPORE INDONESIA KOREA JAPAN
 `.trim().split(/\s+/);
 
+/**
+ * Ordinary English words one keystroke from a shipping word, printed in carriers' terms (MAERSK: "at all
+ * times" next to TIRES, "eight" next to WEIGHT): correct as they are, never suggested.
+ */
+const ENGLISH_WORDS = ["TIMES", "EIGHT", "LIMITS", "PARTS", "PORTS", "BOARDS", "WARDS", "TOTALS"];
+
 /** `inReference`: the SI has the same spelling, so the SI may be what is wrong. */
 export type SpellingSuspect = { word: string; suggestion: string; inReference?: boolean };
 
@@ -81,7 +87,7 @@ export class BlSpelling {
    */
   static suspects(blWords: string[], referenceText: string, added: string[] = []): SpellingSuspect[] {
     const dictionary = [...new Set([...SHIPPING_WORDS, ...PLACE_WORDS, ...added.map(word => word.toUpperCase())])];
-    const known = new Set(dictionary);
+    const known = new Set([...dictionary, ...ENGLISH_WORDS]);
     const reference = new Set(BlSpelling.words(referenceText));
     const seen = new Set<string>();
     const found: SpellingSuspect[] = [];

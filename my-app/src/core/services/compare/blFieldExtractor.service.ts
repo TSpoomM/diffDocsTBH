@@ -5,7 +5,7 @@ import type { BlFieldValue, BlFormTemplate, BoxRect, Located, Segment, SiBlField
 import { BlForms } from "./blForms";
 import { DocLayoutService } from "./docLayout.service";
 import { PhrasePattern } from "./phrasePattern";
-import { BL_FORM_TEMPLATES, BL_GOODS_HEADINGS, BL_NOT_HEADINGS, BL_OTHER_HEADINGS, SHIPPED_ON_BOARD, SHIPPED_ON_BOARD_PORT_FIRST, SI_BL_FIELDS } from "./siBlFields";
+import { BL_FORM_TEMPLATES, BL_GOODS_HEADINGS, BL_NOT_HEADINGS, BL_OTHER_HEADINGS, SHIPPED_ON_BOARD, SHIPPED_ON_BOARD_NO_BY, SHIPPED_ON_BOARD_PORT_FIRST, SI_BL_FIELDS } from "./siBlFields";
 import { SiBlValueService } from "./siBlValue.service";
 
 /** `template` is set when the BL is a scan of a printed form whose layout we know. */
@@ -390,6 +390,20 @@ export class BlFieldExtractorService {
     // Port first ("… AT SONGKHLA, THAILAND BY PIRA BHUM V.657S"), only when no run has the usual order with a port.
     const portFirst = best?.match![2] ? undefined : runs.map(run => ({ run, match: run.text.match(SHIPPED_ON_BOARD_PORT_FIRST) }))
       .find(entry => entry.match?.index !== undefined);
+    // No "BY" at all ("SHIPPED ON BOARD HE YUAN SHUN 89-648N ON 2026-11-30 AT PENANG"), the last resort.
+    const noBy = best || portFirst ? undefined : runs.map(run => ({ run, match: run.text.match(SHIPPED_ON_BOARD_NO_BY) }))
+      .find(entry => entry.match?.index !== undefined);
+    if (noBy) {
+      const { run } = noBy;
+      const match = noBy.match!;
+      const vesselStart = match.index! + match[0].indexOf(match[1]);
+      const portStart = run.text.indexOf(match[2], vesselStart + match[1].length);
+      const part = (start: number, length: number): BlFieldValue => {
+        const located = DocLayoutService.locate(run, start, start + length);
+        return { run: DocLayoutService.slice(run, start, start + length), page: located[0]?.page ?? 1, located };
+      };
+      return { vessel: part(vesselStart, match[1].length), port: part(portStart, match[2].length) };
+    }
     if (portFirst) {
       const { run } = portFirst;
       const match = portFirst.match!;

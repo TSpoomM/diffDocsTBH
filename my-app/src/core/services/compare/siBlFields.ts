@@ -49,12 +49,16 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
   { id: "onboard", label: "On board date", kind: "date",
     differenceNeedsReview: "วันที่ On board ใน BL ต่างจากที่ SI ระบุ (BL มักพิมพ์วันที่ขึ้นเรือจริง) โปรดยืนยันว่ายอมรับได้",
     si: { labels: ["B/LS TO SHOW \"ON BOARD\" DATE", "ON BOARD DATE"] },
-    bl: { labels: ["DATE LADEN ON BOARD", "LADEN ON BOARD", "SHIPPED ON BOARD DATE", "ON BOARD DATE"] } },
+    bl: { labels: ["DATE LADEN ON BOARD", "LADEN ON BOARD", "SHIPPED ON BOARD DATE", "ON BOARD DATE"], patterns: [
+      // MAERSK leaves the "Shipped on Board Date" box empty and dates the notation: "SHIPPED ON BOARD … ON 2026-11-30 AT …".
+      /SHIPPED\s+ON\s+BOARD\b.*?\bON\s+(\d{4}-\d{1,2}-\d{1,2})\b/i] } },
   { id: "originals", label: "Original B/L copies", kind: "count",
     si: { labels: ["B/LS SIGNED", "NUMBER OF ORIGINAL"] },
-    bl: { labels: ["NUMBER OF ORIGINAL", "NO OF ORIGINAL"], patterns: [/\[\s*(\d+)\s*\]\s*ORIGINAL/i,
-      // Not the terms printed on most forms (KMTC: "wherever one original Bill of Lading has been surrendered").
-      /\b(ONE|TWO|THREE)\s*(?:\(\d\))?\s*ORIGINAL(?!\s+BILLS?\s+OF\s+LADING\s+(?:HAS|HAVING|BEING)\b)/i,
+    // MAERSK: "Number & Sequence of Original B(s)/L".
+    bl: { labels: ["NUMBER OF ORIGINAL", "NO OF ORIGINAL", "NUMBER SEQUENCE OF ORIGINAL"], patterns: [/\[\s*(\d+)\s*\]\s*ORIGINAL/i,
+      // Not the terms printed on most forms (KMTC: "wherever one original Bill of Lading has been surrendered",
+      // MAERSK: "the Merchant is obliged to surrender one original, duly endorsed").
+      /(?<!SURRENDER\s)\b(ONE|TWO|THREE)\s*(?:\(\d\))?\s*ORIGINAL(?!\s+BILLS?\s+OF\s+LADING\s+(?:HAS|HAVING|BEING)\b)/i,
       // OOCL: "In witness whereof 3 original bills of lading have been signed".
       /\bWHEREOF\s+(\d+|ONE|TWO|THREE)\s+ORIGINAL/i,
       // RCL: "In witness of the contract herein contained 3 originals have been issued".
@@ -67,7 +71,8 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
     si: { labels: [], patterns: [PACKAGES] }, bl: { patterns: [PACKAGES], pick: "maxNumber" } },
   { id: "gross", label: "Total gross weight (KGS)", kind: "number",
     si: { labels: ["GROSS"], exact: true },
-    bl: { labels: ["GROSS WEIGHT"], patterns: [/\bG\s*\.\s*W\s*\.?\s*:?\s*([\d,.]+)\s*KGS?\b/i], pick: "maxNumber" } },
+    // "WEIGHT" alone: MAERSK titles the figure box "Weight" (beside "Measurement").
+    bl: { labels: ["GROSS WEIGHT", "WEIGHT"], patterns: [/\bG\s*\.\s*W\s*\.?\s*:?\s*([\d,.]+)\s*KGS?\b/i], pick: "maxNumber" } },
   { id: "net", label: "Total net weight (KGS)", kind: "number", optionalOnBl: true, neededWhenOnSi: true,
     si: { labels: ["NETT", "NET"], exact: true },
     bl: { labels: ["NET WEIGHT", "NETT WEIGHT"], pick: "maxNumber", patterns: [
@@ -87,9 +92,14 @@ export const SI_BL_CHECK_OPTIONS: { id: string; label: string }[] = [
   { id: "description", label: "Description of goods" },
 ];
 
-/** "SHIPPED ON BOARD BY <vessel> AT <port>", possibly wrapped over several lines. */
-/** Days may be read with a space between the digits (ONE: "DATED 2 9 /10/2026"). The same notation with the port first: RCL prints "SHIPPED ON BOARD 19/11/2026 AT SONGKHLA, THAILAND BY PIRA BHUM V.657S". */
+/** The notation with the port first: RCL prints "SHIPPED ON BOARD 19/11/2026 AT SONGKHLA, THAILAND BY PIRA BHUM V.657S". */
 export const SHIPPED_ON_BOARD_PORT_FIRST = /SHIPPED\s+ON\s+BOARD\s+(?:(?:ON\s+|DATED\s+)?(?:\d\s?\d|\d|XX)[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4}\s+)?AT\s+(.+?)\s+BY\s+(.+?)(?:\s*$|\s+\*)/i;
+/** The notation without "BY": MAERSK prints "SHIPPED ON BOARD HE YUAN SHUN 89-648N ON 2026-11-30 AT PENANG, MALAYSIA". */
+export const SHIPPED_ON_BOARD_NO_BY = /SHIPPED\s+ON\s+BOARD\s+(?!BY\b|ON\b|DATED\b|AT\b|\d)(.+?)\s+ON\s+(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4})\s+AT\s+(.+?)(?:\s*$|\s+\*)/i;
+/**
+ * "SHIPPED ON BOARD BY <vessel> AT <port>", possibly wrapped over several lines. Days may be read with a
+ * space between the digits (ONE: "DATED 2 9 /10/2026").
+ */
 export const SHIPPED_ON_BOARD = /SHIPPED\s+ON\s+BOARD\s+(?:(?:ON\s+|DATED\s+)?(?:\d\s?\d|\d|XX)[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4}\s+)?BY\s+(.+?)(?:\s+AT\s+(.+?))?(?:\s+ON(?:\s+\d{1,2}[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4})?)?(?:\s*$|\s+\*)/i;
 
 /** Lines that start like a heading but are content ("SHIPPER'S LOAD & COUNT"). */
@@ -121,6 +131,7 @@ export const BL_FORM_TEMPLATES: BlFormTemplate[] = [
  * form is still read by its box titles, but a doubtful value there goes to a person, not a red flag.
  */
 export const BL_CARRIERS: { name: string; detect: RegExp }[] = [
+  { name: "MAERSK", detect: /\bMAERSK\b/gi },
   { name: "Evergreen", detect: /EVER\s*GREEN/gi },
   { name: "ONE", detect: /OCEAN\s+NETWORK\s+EXPRESS/gi },
   { name: "OOCL", detect: /\bOOCL\b|ORIENT\s+OVERSEAS/gi },

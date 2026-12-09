@@ -153,7 +153,10 @@ export class SiBlValueService {
     const iso = (year: string, month: number, day: string) =>
       month >= 1 && month <= 12 && Number(day) >= 1 && Number(day) <= 31 ?
         `${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}` : null;
-    let match = value.match(new RegExp(`(\\d{1,2})[\\s.\\-/]*${MONTH}[\\s.\\-/,]*(\\d{4})`));
+    // ISO, as MAERSK prints it: "2026-11-30".
+    let match = value.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+    if (match) return iso(match[1], Number(match[2]), match[3]);
+    match = value.match(new RegExp(`(\\d{1,2})[\\s.\\-/]*${MONTH}[\\s.\\-/,]*(\\d{4})`));
     if (match) return iso(match[3], MONTHS.indexOf(match[2]) + 1, match[1]);
     match = value.match(new RegExp(`${MONTH}[\\s.\\-/]*(\\d{1,2})[\\s.,\\-/]+(\\d{4})`));
     if (match) return iso(match[3], MONTHS.indexOf(match[1]) + 1, match[2]);

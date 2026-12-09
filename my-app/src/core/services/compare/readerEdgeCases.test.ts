@@ -4,7 +4,8 @@ import type { Segment } from "@/core/models/compare/siBlField.model";
 import { BlSpelling } from "./blSpelling";
 import { ContinuationService } from "./continuation.service";
 import { SiBlComparerService } from "./siBlComparer.service";
-import { SHIPPED_ON_BOARD, SHIPPED_ON_BOARD_PORT_FIRST, SI_BL_FIELDS } from "./siBlFields";
+import { SHIPPED_ON_BOARD, SHIPPED_ON_BOARD_NO_BY, SHIPPED_ON_BOARD_PORT_FIRST, SI_BL_FIELDS } from "./siBlFields";
+import { SiBlValueService } from "./siBlValue.service";
 import blOne from "./__fixtures__/bl-one-xn214.json";
 import siXn214 from "./__fixtures__/si-xn214.json";
 
@@ -18,6 +19,13 @@ describe("shipped-on-board notation", () => {
 
   it("reads a notation with a placeholder date", () => {
     expect("SHIPPED ON BOARD DATED XX NOV 2026 BY SAMPLE VESSEL V.001S".match(SHIPPED_ON_BOARD)?.[1]).toBe("SAMPLE VESSEL V.001S");
+  });
+
+  it("reads the notation without BY, dated in ISO form", () => {
+    const match = "SHIPPED ON BOARD SAMPLE VESSEL 89-001N ON 2026-01-31 AT SAMPLE PORT, COUNTRY".match(SHIPPED_ON_BOARD_NO_BY);
+    expect(match?.[1]).toBe("SAMPLE VESSEL 89-001N");
+    expect(match?.[2]).toBe("SAMPLE PORT, COUNTRY");
+    expect(SiBlValueService.date("ON 2026-01-31 AT")).toBe("2026-01-31");
   });
 
   it("reads the port-first order", () => {
@@ -37,6 +45,10 @@ describe("number of originals", () => {
 
   it("does not read the printed terms 'one original bill of lading has been surrendered'", () => {
     expect(read("WHEREVER ONE ORIGINAL BILL OF LADING HAS BEEN SURRENDERED, ANY OTHERS SHALL BE VOID")).toBeUndefined();
+  });
+
+  it("does not read 'obliged to surrender one original'", () => {
+    expect(read("THE MERCHANT IS OBLIGED TO SURRENDER ONE ORIGINAL, DULY ENDORSED")).toBeUndefined();
   });
 
   it("still reads 'THREE (3) ORIGINAL'", () => {
@@ -79,6 +91,10 @@ describe("cut-off e-mail addresses", () => {
 describe("misspellings the SI has too", () => {
   it("names a place the SI and the BL both misspell, for a person to confirm", () => {
     expect(BlSpelling.suspects(["SHENGHAI", "HAOHUA"], "SHENGHAI HAOHUA")).toEqual([{ word: "SHENGHAI", suggestion: "SHANGHAI", inReference: true }]);
+  });
+
+  it("leaves ordinary English words of the carrier's terms alone (at all TIMES, EIGHT)", () => {
+    expect(BlSpelling.suspects(["TIMES", "EIGHT"], "")).toEqual([]);
   });
 
   it("leaves the SI's other wording alone", () => {

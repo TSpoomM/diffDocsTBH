@@ -99,6 +99,9 @@ export class BlConsistencyService {
     const [reference, ...others] = mentions;
     const key = (name: string) => name.replace(/\s/g, "");
     const verdict = (other: VesselMention): SiBlStatus => {
+      // The same characters split differently: a name with a number, the voyage joined by a hyphen
+      // (MAERSK: "HE YUAN SHUN 89 648N" in the box, "HE YUAN SHUN 89-648N" in the notation).
+      if (SiBlValueService.vessel(reference.text) === SiBlValueService.vessel(other.text)) return "matched";
       const sameVoyage = reference.voyage !== null && reference.voyage === other.voyage;
       const voyagesDiffer = reference.voyage !== null && other.voyage !== null && reference.voyage !== other.voyage;
       if (key(reference.name) !== key(other.name)) {
