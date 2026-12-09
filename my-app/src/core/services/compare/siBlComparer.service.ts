@@ -304,10 +304,21 @@ export class SiBlComparerService {
    * lines come first, so a line printed as is is matched to itself.
    */
   private static goodsWindows(blocks: Segment[][]): GoodsWindow[] {
-    return [1, 2, 3].flatMap(size => blocks.flatMap(block => block.slice(0, Math.max(0, block.length - size + 1)).map((_, start) => {
-      const segments = block.slice(start, start + size);
-      return { block, segments, run: DocLayoutService.joinRuns(segments.map(segment => segment.run)) };
-    })));
+    const window = (block: Segment[], segments: Segment[]) =>
+      ({ block, segments, run: DocLayoutService.joinRuns(segments.map(segment => segment.run)) });
+    const within = [1, 2, 3].flatMap(size => blocks.flatMap(block => block.slice(0, Math.max(0, block.length - size + 1))
+      .map((_, start) => window(block, block.slice(start, start + size)))));
+    // A column going on over a page (ONE, YY.114: "APOLLO MATERIAL" ends page 1, "CODE:MV33" starts page 2):
+    // the last lines of a block and the first lines of the top block in the same column on the next page.
+    const across = blocks.flatMap(block => {
+      const last = block.at(-1);
+      const next = last && blocks.filter(other => other[0] && other[0].page === last.page + 1 && Math.abs(other[0].x - last.x) < 0.02)
+        .sort((a, b) => a[0].y - b[0].y)[0];
+      if (!next) return [];
+      return [[1, 1], [1, 2], [2, 1]].filter(([tail, head]) => block.length >= tail && next.length >= head)
+        .map(([tail, head]) => window(block, [...block.slice(-tail), ...next.slice(0, head)]));
+    });
+    return [...within, ...across];
   }
 
   /**
@@ -555,6 +566,18 @@ export class SiBlComparerService {
           note: `ระบบเห็นว่า: ${seen} (เจอคำว่า ${keyword}) · โปรดตรวจว่าถูกต้อง แล้วติ๊ก “ตรวจแล้ว”` }, 1,
         { si: [], bl: DocLayoutService.locateAll(run) });
       }
+      // The wording may be a box title ("(7) FOR DELIVERY OF GOODS PLEASE APPLY TO:"): then the box under it is the answer.
+      for (const heading of blDoc.headings) {
+        const keyword = item.keywords.find(word => BlFieldExtractorService.findPhraseIn([heading.run], word));
+        const content = keyword ? DocLayoutService.readingOrder(this.blReader.boxContent(blDoc, heading)) : [];
+        if (!keyword || !content.length) continue;
+        const run = DocLayoutService.joinRuns(content.map(segment => segment.run));
+        used.push(...run.spans.map(span => span.item));
+        const seen = content.slice(0, 3).map(segment => segment.text.trim()).join(" / ") + (content.length > 3 ? " / …" : "");
+        return SiBlComparerService.check({ ...base, actual: run.text.trim(), status: "review",
+          note: `ระบบเห็นว่า: ${seen} (ในช่อง ${heading.text.trim()}) · โปรดตรวจว่าถูกต้อง แล้วติ๊ก “ตรวจแล้ว”` }, 1,
+        { si: [], bl: DocLayoutService.locateAll(run) });
+      }
       return SiBlComparerService.check({ ...base, actual: "", status: "missing", manual: undefined,
         note: `ไม่พบใน BL (หาจากคำว่า ${item.keywords.join(", ")}) · ถ้า BL ต้องมีข้อนี้ ให้แจ้งสายเรือเพิ่ม` }, 1, { si: [], bl: [] });
     });
@@ -591,12 +614,61 @@ export class SiBlComparerService {
   private checkSpelling(blDoc: BlDocument, referenceText: string, reported: Set<LayoutItem>, added: string[]): SiBlCheck[] {
     const lines = blDoc.segments.filter(segment => !blDoc.headings.has(segment) && !segment.run.spans.some(span => reported.has(span.item)));
     const suspects = BlSpelling.suspects(lines.flatMap(segment => BlSpelling.words(segment.text)), referenceText, added);
-    return suspects.map(({ word, suggestion }, index) => {
+    return suspects.map(({ word, suggestion, inReference }, index) => {
       const found = lines.map(segment => BlFieldExtractorService.findPhraseIn([segment.run], word, true)).find(Boolean);
+      // On a scan the misspelling is more often OCR's (JOADING, CARZIER on KMTC, YY.163) than the carrier's;
+      // one the SI has too (SHENGHAI, ONE YY.221) was copied from it, and someone must say which is right.
+      const ocr = found ? SiBlComparerService.isOcr(found.run) : false;
       return SiBlComparerService.check({ id: `spelling-${index}`, label: "คำที่น่าจะสะกดผิด", expected: suggestion,
-        expectedFrom: "คำศัพท์ของระบบ (ไม่มีใน SI ให้เทียบ)", actual: word, status: "conflict",
+        expectedFrom: inReference ? "คำศัพท์ของระบบ (SI ก็สะกดแบบเดียวกับ BL)" : "คำศัพท์ของระบบ (ไม่มีใน SI ให้เทียบ)", actual: word,
+        status: ocr || inReference ? "review" : "conflict",
         diff: [{ kind: "missing", text: suggestion }, { kind: "extra", text: word }],
-        note: `BL เขียน ${word} น่าจะเป็น ${suggestion} โปรดตรวจและให้สายเรือแก้ · ถ้า ${word} ถูกแล้ว เพิ่มคำนี้ในคำศัพท์ ระบบจะไม่แจ้งอีก` }, 1, { si: [], bl: found?.located ?? [] });
+        note: SiBlComparerService.joinNotes(`BL เขียน ${word} น่าจะเป็น ${suggestion} โปรดตรวจและให้สายเรือแก้ · ถ้า ${word} ถูกแล้ว เพิ่มคำนี้ในคำศัพท์ ระบบจะไม่แจ้งอีก`,
+          inReference ? "SI ก็เขียนแบบนี้ อาจเป็นที่ SI สะกดผิด โปรดยืนยันกับลูกค้า" : undefined,
+          ocr ? "BL นี้เป็นเอกสารสแกน คำนี้อาจเป็นเพราะ OCR อ่านผิด โปรดดูของจริงก่อนแจ้งสายเรือ" : undefined) }, 1, { si: [], bl: found?.located ?? [] });
+    });
+  }
+
+  /** A misspelt word another check already shows as differing (SONGKHLLA in a shipper that must match the SI). */
+  private static shownElsewhere(word: string, checks: SiBlCheck[]): boolean {
+    return checks.some(check => !check.id.startsWith("spelling-") && check.status !== "matched" &&
+      (check.diff ?? []).some(part => part.kind === "extra" && BlSpelling.words(part.text).includes(word)));
+  }
+
+  /** "NAME@COMPANY.COM": an address whose domain has a dot after the "@". */
+  private static readonly EMAIL = /[A-Z0-9._%+-]+@([A-Z0-9-]+(?:\.[A-Z0-9-]+)*)/gi;
+
+  /**
+   * E-mail addresses whose domain stops short ("WANGYUXIN@CORRIE-MACCOLL" without ".COM", RCL YY.218): the
+   * SI may have the same slip, so no reference can catch it. An address wrapped onto the next line
+   * ("…@CORRIE-" / "MACCOLL.COM") is read whole first.
+   */
+  private checkEmails(blDoc: BlDocument, referenceText: string): SiBlCheck[] {
+    const segments = blDoc.segments.filter(segment => !blDoc.headings.has(segment));
+    const below = (segment: Segment) => segments.find(other => other.page === segment.page && other.y > segment.y &&
+      other.y - segment.bottom < (segment.bottom - segment.y) * 1.5 && other.x <= segment.right && other.right >= segment.x);
+    const reference = referenceText.toUpperCase();
+    const found: { address: string; segment: Segment }[] = [];
+    for (const segment of segments) {
+      for (const match of segment.text.matchAll(SiBlComparerService.EMAIL)) {
+        const domain = match[1];
+        if (domain.includes(".")) continue;
+        // At the end of a line it may be wrapped: the next line carries the rest ("MACCOLL.COM", ".COM").
+        const endsLine = match.index! + match[0].length >= segment.text.trimEnd().length;
+        const next = endsLine ? below(segment)?.text.trim().split(/\s+/)[0] ?? "" : "";
+        if (next && !next.includes("@") && /^\.?[A-Z0-9-]*\.[A-Z]{2,}/i.test(next)) continue;
+        if (!found.some(entry => entry.address === match[0])) found.push({ address: match[0], segment });
+      }
+    }
+    return found.map(({ address, segment }, index) => {
+      const ocr = SiBlComparerService.isOcr(segment.run);
+      const sameOnSi = reference.includes(address.toUpperCase());
+      return SiBlComparerService.check({ id: `email-${index}`, label: "อีเมลไม่ครบ", expected: `${address}.???`,
+        expectedFrom: "รูปแบบอีเมล (ต้องมีโดเมนเต็ม เช่น .COM)", actual: address, status: ocr ? "review" : "conflict",
+        note: SiBlComparerService.joinNotes(`อีเมล ${address} ไม่มีโดเมนเต็ม (เช่น .COM / .CO.TH) โปรดให้สายเรือแก้`,
+          sameOnSi ? "SI ก็เขียนแบบนี้ โปรดยืนยันอีเมลที่ถูกกับลูกค้า" : undefined,
+          ocr ? "BL นี้เป็นเอกสารสแกน OCR อาจอ่านตกไป โปรดดูของจริง" : undefined) },
+      segment.page, { si: [], bl: DocLayoutService.locateAll(segment.run) });
     });
   }
 
@@ -622,7 +694,8 @@ export class SiBlComparerService {
 
   /** The profile check a result belongs to ("blank-2" comes from "blankFields"). */
   private static checkIdOf(resultId: string): string {
-    return resultId.startsWith("blank-") ? "blankFields" : resultId.startsWith("spelling-") ? "spelling" : resultId;
+    return resultId.startsWith("blank-") ? "blankFields" : resultId.startsWith("spelling-") ? "spelling" :
+      resultId.startsWith("email-") ? "email" : resultId;
   }
 
   private static readonly STATUS_WORDS: Record<SiBlStatus, string> = {
@@ -684,12 +757,14 @@ export class SiBlComparerService {
    * (another box's title in the value, a value far longer than the SI's, several figures in one
    * figure box) is sent to a person instead of flagged: a wrong red flag costs more trust than a check.
    */
-  private static unknownFormCheck(check: SiBlCheck): SiBlCheck {
+  private static unknownFormCheck(check: SiBlCheck, scanned: boolean): SiBlCheck {
     const field = SI_BL_FIELDS.find(candidate => candidate.id === check.id);
     if (!field || check.status !== "conflict" || !check.actual) return check;
     const length = (text: string) => DocLayoutService.normalize(text).length;
     const figures = check.actual.match(/\d[\d,]*(?:\.\d+)?/g)?.length ?? 0;
-    const doubtful = BlFieldExtractorService.mentionsHeading(check.actual) ||
+    // A scan of an unknown form (KMTC, YY.163): OCR drops underlined or dotted-box values ("PENANG.MALAYSIA",
+    // "203,360.000"), so the box shows a neighbour's text ("A", the CBM figure). Nothing there can be trusted.
+    const doubtful = scanned || BlFieldExtractorService.mentionsHeading(check.actual) ||
       length(check.actual) > Math.max(40, length(check.expected) * 2) ||
       ((field.kind === "number" || field.kind === "count") && figures > 1);
     return doubtful ? { ...check, status: "review", note: SiBlComparerService.joinNotes(check.note, SiBlComparerService.UNKNOWN_FORM_NOTE) } : check;
@@ -705,6 +780,8 @@ export class SiBlComparerService {
   compare(si: OcrPageModel[], bl: OcrPageModel[], profile?: CompareProfile): SiBlResult {
     const blDoc = this.blReader.read(bl, profile?.blForms);
     const blForm = BlForms.carrier(bl, profile?.blForms);
+    // Read by OCR: no page of the BL has a text layer.
+    const scanned = bl.every(page => !(page.textItems ?? []).some(item => item.fontName));
     const referenceIsBl = BlFieldExtractorService.looksLikeBl(si);
     const siDoc = referenceIsBl ? null : this.siReader.read(si);
     const refDoc = referenceIsBl ? this.blReader.read(si, profile?.blForms) : null;
@@ -754,8 +831,10 @@ export class SiBlComparerService {
       ...checklist.checks,
       ...this.checkForbidden(profile?.forbiddenPhrases ?? [], blDoc),
       ...this.checkSpelling(blDoc, si.map(page => page.text).join("\n"), new Set(phrases.items), profile?.spellingWords ?? []),
+      ...this.checkEmails(blDoc, si.map(page => page.text).join("\n")),
       ...(siDoc ? this.checkHeadingRules(profile?.headingRules ?? [], siDoc, blDoc) : []),
-    ].map(check => blForm.known ? check : SiBlComparerService.unknownFormCheck(check))
+    ].filter((check, _, all) => !check.id.startsWith("spelling-") || !SiBlComparerService.shownElsewhere(check.actual, all))
+      .map(check => blForm.known ? check : SiBlComparerService.unknownFormCheck(check, scanned))
       .filter(check => method(SiBlComparerService.checkIdOf(check.id)) !== "off")
       .map(check => method(SiBlComparerService.checkIdOf(check.id)) === "manual" ? SiBlComparerService.manual(check) : check);
     const reference = refDoc ? this.blReader.headings(refDoc) : this.siReader.headings(siDoc!).map(heading => ({

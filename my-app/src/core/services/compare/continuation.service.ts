@@ -82,7 +82,13 @@ export class ContinuationService {
         return start < 0 ? [] : block.slice(start);
       });
     }
-    return blocks.flat().filter(segment => ContinuationService.leading(segment.text) === marker);
+    // Each line starting with the stars, and the unmarked lines after it in its paragraph (RCL: "*TEL: …"
+    // then the two e-mail lines), up to a line with another marker.
+    return blocks.flatMap(block => block.flatMap((segment, index) => {
+      if (ContinuationService.leading(segment.text) !== marker) return [];
+      const end = block.findIndex((other, at) => at > index && ContinuationService.leading(other.text) !== null);
+      return block.slice(index, end < 0 ? block.length : end);
+    }));
   }
 
   /**

@@ -16,6 +16,13 @@ describe("exact text: every character, but not where lines break", () => {
     )).toBe(true);
   });
 
+  it("takes CO.,LTD. and CO., LTD. as the same suffix, but not CO.,LTD without its dot", () => {
+    expect(ExactTextService.equal(box("SAMPLE CO.,LTD. 1 ROAD"), box("SAMPLE CO., LTD. 1 ROAD"))).toBe(true);
+    expect(ExactTextService.equal(box("SAMPLE CO., LTD. 1 ROAD"), box("SAMPLE CO.,LTD. 1 ROAD"))).toBe(true);
+    expect(ExactTextService.compare(box("SAMPLE CO.,LTD. 1 ROAD"), box("SAMPLE CO., LTD 1 ROAD")).status).toBe("conflict");
+    expect(ExactTextService.equal(box("SAMPLE CO.,LTD. 1 ROAD"), box("SAMPLE CO .,LTD. 1 ROAD"))).toBe(false);
+  });
+
   it("names each word written differently, paired with how the BL wrote it (YY.156 draft 1 shipper)", () => {
     const result = ExactTextService.compare(
       box("TECK BEE HANG CO.,LTD. 157 NIPHAT UTHIT 2 ROAD, HATYAI, SONGKHLA 90110, THAILAND"),

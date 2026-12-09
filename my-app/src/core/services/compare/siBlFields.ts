@@ -24,21 +24,23 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
     si: { labels: ["CONSIGNEE"] }, bl: { labels: ["CONSIGNEE"] } },
   { id: "notify", label: "Notify party", kind: "text",
     si: { labels: ["NOTIFY PARTY", "NOTIFY"] }, bl: { labels: ["NOTIFY PARTY", "NOTIFY"] } },
-  { id: "receipt", label: "Place of receipt", kind: "text", ignore: ["PORT"], optionalOnBl: true,
+  // "CY" (container yard) after the place is the service term some carriers print with it (RCL: "SONGKHLA, THAILAND CY").
+  { id: "receipt", label: "Place of receipt", kind: "text", ignore: ["PORT", "CY"], optionalOnBl: true,
     si: { labels: ["PLACE OF RECEIPT"], sameAs: "loading" }, bl: { labels: ["PLACE OF RECEIPT"] } },
   { id: "loading", label: "Port of loading", kind: "text", ignore: ["PORT"],
     si: { labels: ["PORT OF LOADING"] },
     bl: { labels: ["PORT OF LOADING"], patterns: [/SHIPPED\s+ON\s+BOARD\s+BY\s+.+?\s+AT\s+(.+)$/i] } },
   { id: "vessel", label: "Vessel / voyage", kind: "vessel",
     si: { labels: ["PER", "VESSEL"] },
-    bl: { labels: ["OCEAN VESSEL", "VESSEL VOYAGE NO", "VESSEL VOYAGE FLAG", "VESSEL NAME"], patterns: [
+    // "VESSEL" alone: RCL titles the box "Vessel" and puts the voyage in a "Voyage No." box beside it.
+    bl: { labels: ["OCEAN VESSEL", "VESSEL VOYAGE NO", "VESSEL VOYAGE FLAG", "VESSEL NAME", "VESSEL"], patterns: [
       /^VESSEL\s*(?:\/\s*)?VOYAGE\s*(?:NO\.?)?\s*:\s*(.+?)(?:\s+B\s*\/\s*L\b.*)?$/i,
       /^M\s*\.?\s*V\s*\.?\s+(.+?)(?:\s+B\s*\/\s*L\b.*)?$/i,
       /SHIPPED\s+ON\s+BOARD\s+BY\s+(.+?)\s+AT\s+/i,
     ] } },
   { id: "discharge", label: "Port of discharge / destination", kind: "text", ignore: ["PORT"],
     si: { labels: ["DESTINATION", "PORT OF DISCHARGE"] }, bl: { labels: ["PORT OF DISCHARGE"] } },
-  { id: "delivery", label: "Place of delivery", kind: "text", ignore: ["PORT"], optionalOnBl: true,
+  { id: "delivery", label: "Place of delivery", kind: "text", ignore: ["PORT", "CY"], optionalOnBl: true,
     si: { labels: ["PLACE OF DELIVERY"], sameAs: "discharge" }, bl: { labels: ["PLACE OF DELIVERY"] } },
   { id: "freight", label: "Freight term", kind: "choice",
     si: { labels: ["FREIGHT TERM", "FREIGHT"] }, bl: { patterns: [/\bFREIGHT\s+(PREPAID|COLLECT)\b/i] } },
@@ -50,9 +52,13 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
     bl: { labels: ["DATE LADEN ON BOARD", "LADEN ON BOARD", "SHIPPED ON BOARD DATE", "ON BOARD DATE"] } },
   { id: "originals", label: "Original B/L copies", kind: "count",
     si: { labels: ["B/LS SIGNED", "NUMBER OF ORIGINAL"] },
-    bl: { labels: ["NUMBER OF ORIGINAL", "NO OF ORIGINAL"], patterns: [/\[\s*(\d+)\s*\]\s*ORIGINAL/i, /\b(ONE|TWO|THREE)\s*(?:\(\d\))?\s*ORIGINAL/i,
+    bl: { labels: ["NUMBER OF ORIGINAL", "NO OF ORIGINAL"], patterns: [/\[\s*(\d+)\s*\]\s*ORIGINAL/i,
+      // Not the terms printed on most forms (KMTC: "wherever one original Bill of Lading has been surrendered").
+      /\b(ONE|TWO|THREE)\s*(?:\(\d\))?\s*ORIGINAL(?!\s+BILLS?\s+OF\s+LADING\s+(?:HAS|HAVING|BEING)\b)/i,
       // OOCL: "In witness whereof 3 original bills of lading have been signed".
-      /\bWHEREOF\s+(\d+|ONE|TWO|THREE)\s+ORIGINAL/i] } },
+      /\bWHEREOF\s+(\d+|ONE|TWO|THREE)\s+ORIGINAL/i,
+      // RCL: "In witness of the contract herein contained 3 originals have been issued".
+      /\b(\d+|ONE|TWO|THREE)\s+ORIGINALS?\s+HAVE\s+BEEN\s+(?:ISSUED|SIGNED)/i] } },
   { id: "booking", label: "Booking number", kind: "text",
     si: { labels: ["BOOKING NO", "BOOKING NUMBER"] },
     bl: { labels: ["BOOKING NO", "BOOKING NUMBER"], searchSiValue: true }, optionalOnBl: true },
@@ -82,7 +88,9 @@ export const SI_BL_CHECK_OPTIONS: { id: string; label: string }[] = [
 ];
 
 /** "SHIPPED ON BOARD BY <vessel> AT <port>", possibly wrapped over several lines. */
-export const SHIPPED_ON_BOARD = /SHIPPED\s+ON\s+BOARD\s+(?:(?:ON\s+)?\d{1,2}[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4}\s+)?BY\s+(.+?)(?:\s+AT\s+(.+?))?(?:\s+ON(?:\s+\d{1,2}[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4})?)?(?:\s*$|\s+\*)/i;
+/** Days may be read with a space between the digits (ONE: "DATED 2 9 /10/2026"). The same notation with the port first: RCL prints "SHIPPED ON BOARD 19/11/2026 AT SONGKHLA, THAILAND BY PIRA BHUM V.657S". */
+export const SHIPPED_ON_BOARD_PORT_FIRST = /SHIPPED\s+ON\s+BOARD\s+(?:(?:ON\s+|DATED\s+)?(?:\d\s?\d|\d|XX)[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4}\s+)?AT\s+(.+?)\s+BY\s+(.+?)(?:\s*$|\s+\*)/i;
+export const SHIPPED_ON_BOARD = /SHIPPED\s+ON\s+BOARD\s+(?:(?:ON\s+|DATED\s+)?(?:\d\s?\d|\d|XX)[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4}\s+)?BY\s+(.+?)(?:\s+AT\s+(.+?))?(?:\s+ON(?:\s+\d{1,2}[\s\-./]*(?:[A-Z]{3}|\d{1,2})[\s\-./]*\d{2,4})?)?(?:\s*$|\s+\*)/i;
 
 /** Lines that start like a heading but are content ("SHIPPER'S LOAD & COUNT"). */
 export const BL_NOT_HEADINGS = [/^SHIPPER'?S\b/i];

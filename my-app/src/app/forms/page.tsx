@@ -89,7 +89,7 @@ export default class FormsPage extends Component<object, FormsPageState> {
       <Table<BlFormModel> aria-label="ฟอร์มสายเรือที่สอนแล้ว" items={loading ? [] : forms} getKey={form => form.id}
         emptyContent={loading ? <div className="flex justify-center py-8"><Spinner label="กำลังโหลด..." /></div> :
           <EmptyState icon={<ScanText size={20} strokeWidth={1.75} />} title="ยังไม่มีฟอร์มที่สอน"
-            description="ระบบอ่าน Evergreen, ONE และ OOCL ได้อยู่แล้ว สอนเพิ่มเมื่อเจอสายเรือที่ระบบอ่านผิด" />}
+            description="ระบบอ่าน BL ได้ทุกสายเรือจากชื่อหัวข้อช่องอยู่แล้ว (Evergreen, ONE, OOCL มีฟอร์มในตัว) สอนเฉพาะสายที่ระบบอ่านช่องผิด" />}
         columns={[
           { id: "carrier", label: "สายเรือ", isRowHeader: true, className: "whitespace-nowrap font-medium", render: form => form.carrier },
           { id: "keywords", label: "คำที่ใช้จำฟอร์ม", render: form => <span className="flex flex-wrap gap-1">
@@ -115,7 +115,7 @@ export default class FormsPage extends Component<object, FormsPageState> {
         <div>
           <h1 className="page-title">{editing ? `สอนฟอร์ม BL ${editing.form ? editing.form.carrier : "สายเรือใหม่"}` : "ฟอร์มสายเรือ"}</h1>
           <p className="page-subtitle">{editing ? `วาดกรอบบน ${editing.file.name}` :
-            "เมื่อระบบอ่านช่องของ BL สายเรือไหนผิด ให้สอนตำแหน่งช่องครั้งเดียว แล้วทุกการตรวจต่อจากนี้จะอ่านตามนั้น"}</p>
+            "สอนจากไฟล์ BL ของสายเรือ (ไม่ใช่ SI): เมื่อระบบอ่านช่องของ BL สายไหนผิด ให้วาดตำแหน่งช่องครั้งเดียว ทุกการตรวจต่อจากนี้จะอ่านตามนั้น"}</p>
         </div>
         {!editing && <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onPress={() => void this.refresh()} isDisabled={loading}>

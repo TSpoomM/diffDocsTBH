@@ -40,12 +40,29 @@ describe("rules chosen per comparison", () => {
     const fromSi = DocumentRules.fromSi(new SiHeadingAnalyzerService().analyze(structuredClone(si) as OcrPageModel[]));
     expect(fromSi.map(rule => rule.label)).toEqual(expect.arrayContaining(["BL ต้องมี BRANCH REF: YY.156"]));
     expect(fromSi.some(rule => rule.label.includes("REMARKS"))).toBe(false);
-    expect(DocumentRules.defaults(fromSi)).toEqual([]);
+    // Only the STR triangle marks (a picture on this SI) start ticked; the headings do not.
+    expect(DocumentRules.defaults(fromSi)).toEqual(["si-str-triangle"]);
     const branch = fromSi.find(rule => rule.label.includes("BRANCH REF"))!;
     expect(compare(draft2, []).some(check => check.id.startsWith("heading-"))).toBe(false);
     const checks = new SiBlComparerService().compare(structuredClone(si) as OcrPageModel[], structuredClone(draft2) as OcrPageModel[],
       DocumentRules.build([branch], [branch.id]));
     expect(checks.checks.find(check => check.id.startsWith("heading-"))).toMatchObject({ expected: "YY.156", status: "missing" });
+  });
+
+  it("asks for the STR triangle marks the SI prints as a picture: missing on draft 1, found on draft 2", () => {
+    const fromSi = DocumentRules.fromSi(new SiHeadingAnalyzerService().analyze(structuredClone(si) as OcrPageModel[]));
+    const triangle = (bl: unknown) => new SiBlComparerService().compare(structuredClone(si) as OcrPageModel[], structuredClone(bl) as OcrPageModel[],
+      DocumentRules.build(fromSi, ["si-str-triangle"])).checks.find(check => check.id === "checklist-0");
+    expect(triangle(draft1)?.status).toBe("missing");
+    expect(triangle(draft2)?.status).toBe("review");
+  });
+
+  it("does not offer the STR triangle for a blend or a compound", () => {
+    const analysis = (marks: string) => ({ findings: [{ title: "MARKS & NUMBERS", value: marks, page: 1, source: "table" as const,
+      checkId: "marks", checkLabel: null, reason: "" }], suggestedChecks: [], suggestedKeywords: [], scanned: false });
+    expect(DocumentRules.fromSi(analysis("NATURAL RUBBER STR20 DOP: 01 JAN")).map(rule => rule.id)).toEqual(["si-str-triangle"]);
+    expect(DocumentRules.fromSi(analysis("MIXTURE (97.5%STR20 + 2.5% SBR1502)"))).toEqual([]);
+    expect(DocumentRules.fromSi(analysis("COMPOUND RUBBER 20"))).toEqual([]);
   });
 
   it("lets a person set how single checks run, over what the ticked rules say", () => {

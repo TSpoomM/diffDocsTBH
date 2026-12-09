@@ -24,7 +24,8 @@ const MARKERS = /\bN\s*\/?\s*P\s*>|\*+/g;
 /**
  * "Every character the same, but where a line ends doesn't matter": punctuation, spaces and
  * letters must match exactly (CO.,LTD vs CO.,LTD., 2ROAD vs 2 ROAD), while a line break may
- * stand for a space or for nothing ("MINH HUNG -⏎SIKICO" = "MINH⏎HUNG -SIKICO").
+ * stand for a space or for nothing ("MINH HUNG -⏎SIKICO" = "MINH⏎HUNG -SIKICO"), and "CO.,LTD." may
+ * be written "CO., LTD.".
  */
 export class ExactTextService {
   private static sameLine(a: LayoutItem, b: LayoutItem): boolean {
@@ -140,14 +141,26 @@ export class ExactTextService {
     return /[A-Z0-9]{2,}/i.test(text);
   }
 
+  /**
+   * Differences the reviewers accept: a space after the comma of "CO.,LTD." ("CO., LTD." is the same
+   * company suffix). Only the space: "CO.,LTD" without its last dot is still a difference.
+   */
+  private static accepted(a: string, region: Region): boolean {
+    return !(region.removed + region.added).trim() && /\bCO\.,\s*$/i.test(a.slice(0, region.a0)) && /^\s*LTD\b/i.test(a.slice(region.a1));
+  }
+
+  private static differences(a: string, b: string): Region[] {
+    return ExactTextService.align(a, b).filter(region => !ExactTextService.accepted(a, region));
+  }
+
   static equal(si: TextRun, bl: TextRun): boolean {
-    return !ExactTextService.align(ExactTextService.layout(si).text, ExactTextService.layout(bl).text).length;
+    return !ExactTextService.differences(ExactTextService.layout(si).text, ExactTextService.layout(bl).text).length;
   }
 
   static compare(si: TextRun, bl: TextRun): ExactResult {
     const a = ExactTextService.layout(si);
     const b = ExactTextService.layout(bl);
-    const regions = ExactTextService.align(a.text, b.text);
+    const regions = ExactTextService.differences(a.text, b.text);
     if (!regions.length) return { status: "matched", parts: [], missing: [], extra: [], si: [], bl: [] };
     // Each difference widened to whole words on both sides; neighbours that then touch become one.
     const grown: { a: [number, number]; b: [number, number]; region: Region }[] = [];

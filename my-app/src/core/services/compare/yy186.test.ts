@@ -32,7 +32,7 @@ describe("YY.186 (ONE): the draft the reviewer accepted", () => {
   });
 
   it("still reports what really differs from the SI", () => {
-    expect(status(checks, "shipper")).toBe("conflict"); // CO.,LTD. vs CO., LTD. (shipper-exact default)
+    expect(status(checks, "shipper")).toBe("matched"); // CO.,LTD. and CO., LTD. are the same suffix
     expect(status(checks, "loading")).toBe("conflict"); // PENANG vs PORT KLANG
   });
 });

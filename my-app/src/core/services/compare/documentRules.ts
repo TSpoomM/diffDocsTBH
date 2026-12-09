@@ -24,7 +24,7 @@ export type DocumentRule = {
 
 /** Rules any shipment may need. All but the TEL / FAX rule are on by default (the reviewers' usual set). */
 const PRESETS: DocumentRule[] = [
-  { id: "shipper-exact", label: "Shipper ต้องพิมพ์เหมือนทุกตัว", hint: "จุด คอมม่า เว้นวรรค เช่น CO.,LTD. / 2 ROAD",
+  { id: "shipper-exact", label: "Shipper ต้องพิมพ์เหมือนทุกตัว", hint: "จุด คอมม่า เว้นวรรค เช่น CO.,LTD / 2ROAD (CO.,LTD. กับ CO., LTD. ถือว่าเหมือนกัน)",
     source: "preset", defaultOn: true, rule: { methods: { shipper: "exact" } } },
   { id: "shipper-no-contact", label: "ช่อง Shipper ห้ามมี TEL / FAX", hint: "สายเรือมักพิมพ์เบอร์จากหัวกระดาษ SI มาด้วย",
     source: "preset", defaultOn: false, rule: { forbiddenPhrases: [{ field: "shipper", phrase: "TEL" }, { field: "shipper", phrase: "FAX" }] } },
@@ -34,9 +34,10 @@ const PRESETS: DocumentRule[] = [
     source: "preset", defaultOn: true, rule: { methods: { gross: "numberExact" } } },
   { id: "free-days", label: "ให้คนเช็ก free days", hint: "ระบบชี้บรรทัด DEMURRAGE / DETENTION ให้ คนยืนยันตัวเลข",
     source: "preset", defaultOn: true, rule: { checklist: [{ title: "free days (demurrage / detention)", keywords: ["DEMURRAGE", "DETENTION"] }] } },
-  { id: "agent", label: "ให้คนเช็ก agent ปลายทาง", hint: "ระบบชี้คำ AGENCY / AGENT / DESTINATION OFFICE ใน BL ให้",
-    // OOCL prints the agent at destination as "DESTINATION OFFICE ADDRESS:".
-    source: "preset", defaultOn: true, rule: { checklist: [{ title: "agent ปลายทาง", keywords: ["AGENCY", "AGENT", "DESTINATION OFFICE"] }] } },
+  { id: "agent", label: "ให้คนเช็ก agent ปลายทาง", hint: "ระบบชี้คำ AGENCY / AGENT / DESTINATION OFFICE / APPLY TO ใน BL ให้",
+    // OOCL prints the agent at destination as "DESTINATION OFFICE ADDRESS:", CANVAS as "FOR DELIVERY OF GOODS PLEASE APPLY TO:".
+    source: "preset", defaultOn: true, rule: { checklist: [{ title: "agent ปลายทาง",
+      keywords: ["AGENCY", "AGENT", "DESTINATION OFFICE", "DELIVERY OF GOODS PLEASE APPLY TO", "FOR DELIVERY PLEASE APPLY TO"] }] } },
 ];
 
 export class DocumentRules {
@@ -44,11 +45,33 @@ export class DocumentRules {
     return PRESETS;
   }
 
-  /**
-   * Rules this SI suggests: headings with a value but no BL box of their own (BRANCH REF, BOOKING NO,
-   * REMARKS…). The comparison doesn't look for them unless ticked, so they start off.
-   */
+  /** Rules this SI suggests: the STR triangle marks, then headings with no BL box of their own. */
   static fromSi(analysis: SiAnalysis): DocumentRule[] {
+    return [...DocumentRules.strMarks(analysis), ...DocumentRules.headingRules(analysis)];
+  }
+
+  /**
+   * Standard Thai Rubber: the SI prints the "STR 20 / H2" triangle and "STANDARD THAI RUBBER PRODUCT OF
+   * THAILAND" as a picture above the marks, so no comparison can read it, yet the BL must carry it as
+   * text ("STR 20 H2 (IN TRIANGLE) …"; Evergreen YY.156 draft 1 left it out). Offered, ticked, when the SI
+   * marks name a natural rubber STR grade; not for blends ("97.5%STR20 + 2.5% SBR1502") or compounds.
+   * The keywords are short enough to survive a narrow column (OOCL wraps "(IN" / "TRIANGLE)" and
+   * "STANDARD THAI" / "RUBBER").
+   */
+  private static strMarks(analysis: SiAnalysis): DocumentRule[] {
+    const marks = analysis.findings.find(finding => finding.source === "table" && /^MARKS\b/i.test(finding.title.trim()));
+    if (!marks || !/NATURAL\s+RUBBER\s+STR\s?\d+/i.test(marks.value)) return [];
+    return [{ id: "si-str-triangle", label: "BL ต้องมี marks สามเหลี่ยม STR (Standard Thai Rubber)",
+      hint: "ใน SI เป็นรูปภาพ ระบบอ่านไม่ได้ ระบบหาคำ TRIANGLE / STANDARD THAI ใน BL ให้ คนยืนยันเกรดและ H2",
+      source: "si", defaultOn: true,
+      rule: { checklist: [{ title: "marks สามเหลี่ยม STR (STR xx / H2 / STANDARD THAI RUBBER)", keywords: ["TRIANGLE", "STANDARD THAI"] }] } }];
+  }
+
+  /**
+   * Headings with a value but no BL box of their own (BRANCH REF, BOOKING NO, REMARKS…). The comparison
+   * doesn't look for them unless ticked, so they start off.
+   */
+  private static headingRules(analysis: SiAnalysis): DocumentRule[] {
     const seen = new Set<string>();
     return analysis.findings.filter(finding => finding.source === "heading" && !finding.checkId && finding.value.trim())
       // REMARKS on a blank form reads the signature block ("FOR SHIPPER'S USE ONLY ____"): nothing to carry over.

@@ -5,7 +5,7 @@ import type { BlFieldValue, BlFormTemplate, BoxRect, Located, Segment, SiBlField
 import { BlForms } from "./blForms";
 import { DocLayoutService } from "./docLayout.service";
 import { PhrasePattern } from "./phrasePattern";
-import { BL_FORM_TEMPLATES, BL_GOODS_HEADINGS, BL_NOT_HEADINGS, BL_OTHER_HEADINGS, SHIPPED_ON_BOARD, SI_BL_FIELDS } from "./siBlFields";
+import { BL_FORM_TEMPLATES, BL_GOODS_HEADINGS, BL_NOT_HEADINGS, BL_OTHER_HEADINGS, SHIPPED_ON_BOARD, SHIPPED_ON_BOARD_PORT_FIRST, SI_BL_FIELDS } from "./siBlFields";
 import { SiBlValueService } from "./siBlValue.service";
 
 /** `template` is set when the BL is a scan of a printed form whose layout we know. */
@@ -50,6 +50,27 @@ export class BlFieldExtractorService {
     return font && share < 0.6 ? font : null;
   }
 
+  private static textHeight(segment: Segment): number {
+    const heights = segment.run.spans.map(span => span.item.height).sort((a, b) => a - b);
+    return heights[Math.floor(heights.length / 2)] ?? 0;
+  }
+
+  /**
+   * When titles and values share one font, a form may still print its titles smaller (CANVAS: titles
+   * 0.0062 of the page high, values 0.0075). Then every text-layer line no taller than the dictionary
+   * titles is a title too. Not on scans: OCR box heights vary too much to tell.
+   */
+  private static smallTitles(segments: Segment[], aliasHeadings: Segment[]): Segment[] {
+    const typed = segments.filter(segment => segment.run.spans.every(span => span.item.fontName));
+    if (aliasHeadings.length < 3 || typed.length < segments.length * 0.9) return [];
+    const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+    const titleHeight = median(aliasHeadings.map(BlFieldExtractorService.textHeight));
+    const titles = new Set(aliasHeadings);
+    const valueHeight = median(typed.filter(segment => !titles.has(segment)).map(BlFieldExtractorService.textHeight));
+    if (!titleHeight || valueHeight < titleHeight * 1.15) return [];
+    return typed.filter(segment => BlFieldExtractorService.textHeight(segment) <= titleHeight * 1.05);
+  }
+
   /**
    * Most of the segment's letters are in `font`. A box title may carry a symbol from another
    * font ("Merchant＇s", "M³"), and it must still count as a heading or it stops bounding its box.
@@ -63,11 +84,17 @@ export class BlFieldExtractorService {
   read(pages: OcrPageModel[], forms: TaughtBlForm[] = []): BlDocument {
     const segments = pages.flatMap(page => this.layout.segments(page));
     const aliasHeadings = segments.filter(segment => BlFieldExtractorService.isAliasHeading(segment.text));
-    const font = BlFieldExtractorService.headingFont(segments, aliasHeadings);
+    // Decided page by page: an attachment page in another font must not make the first page's one
+    // font look like a title font (CANVAS prints titles and values in the same font, the rider in another).
+    const fontHeadings = pages.flatMap(page => {
+      const onPage = segments.filter(segment => segment.page === page.page);
+      const font = BlFieldExtractorService.headingFont(onPage, aliasHeadings.filter(segment => segment.page === page.page));
+      if (font) return onPage.filter(segment => BlFieldExtractorService.mostlyInFont(segment, font));
+      return BlFieldExtractorService.smallTitles(onPage, aliasHeadings.filter(segment => segment.page === page.page));
+    });
     // A dictionary title in another font still bounds the boxes around it (OOCL prints "PARTICULARS
     // DECLARED BY SHIPPER…" in bold under PLACE OF DELIVERY).
-    const headings = new Set(font ? [...segments.filter(segment => BlFieldExtractorService.mostlyInFont(segment, font)), ...aliasHeadings] :
-      aliasHeadings);
+    const headings = new Set([...fontHeadings, ...aliasHeadings]);
     return { segments, headings, blocks: this.layout.blocks(segments), rows: this.layout.rows(segments),
       template: BlFieldExtractorService.template(pages, forms) };
   }
@@ -146,11 +173,21 @@ export class BlFieldExtractorService {
     // neighbour has no title), the column edges of the row just above stand in for it.
     // A title just below on the right counts too: OOCL's ALSO NOTIFY box spills down beside PLACE OF RECEIPT,
     // and its last line (an e-mail) must stay out of the receipt box; LOADING PIER/TERMINAL marks that column.
-    const right = Math.min(1, ...headings.filter(heading => heading.x > label.x + 0.03 &&
-      (Math.abs(heading.y - label.y) < 0.012 || Math.abs(label.y - heading.y) < 0.03))
-      .map(heading => heading.x - 0.005));
+    const beside = headings.filter(heading => heading.x > label.x + 0.03 &&
+      (Math.abs(heading.y - label.y) < 0.012 || Math.abs(label.y - heading.y) < 0.03));
+    // CANVAS: "(2) CONSIGNEE" has no title on its row, but "(7) FOR DELIVERY…" starts the right-hand
+    // column a little above it; without that edge the box takes in the other column's lines.
+    const above = beside.length ? [] : headings.filter(heading => heading.x > label.x + 0.15 &&
+      heading.y < label.y && label.y - heading.y < 0.08);
+    const right = Math.min(1, ...[...beside, ...above].map(heading => heading.x - 0.005));
+    // A title printed on two lines (RCL: "Place of Receipt (Applicable only when this document is" /
+    // "used as a combined Transport Bill of Lading)") does not end its own box on its second line.
+    const lineHeight = label.bottom - label.y;
+    const continuesTitle = (heading: Segment) => Math.abs(heading.x - label.x) < 0.01 &&
+      heading.y - label.bottom < lineHeight * 0.8 && !BlFieldExtractorService.isAliasHeading(heading.text) &&
+      !/^\s*[([]?\d/.test(heading.text);
     const bottom = Math.min(label.y + 0.2, ...headings.filter(heading => heading.y > label.y + 0.004 &&
-      heading.right > left && heading.x < right).map(heading => heading.y));
+      heading.right > left && heading.x < right && !continuesTitle(heading)).map(heading => heading.y));
     // Typed values often start inside the title's own line height (Evergreen: the value sits
     // 0.003 below the tiny title), so only text clearly above the title's top is left out.
     const top = label.y + (label.bottom - label.y) * 0.2;
@@ -159,6 +196,11 @@ export class BlFieldExtractorService {
     const inColumn = (segment: Segment) => (segment.x >= left || (segment.x + segment.right) / 2 >= label.x) && segment.x < right;
     return doc.segments.filter(segment => segment.page === label.page && !doc.headings.has(segment) &&
       inColumn(segment) && segment.y > top && segment.y < bottom - 0.001);
+  }
+
+  /** The text inside the box under a title. */
+  boxContent(doc: BlDocument, heading: Segment): Segment[] {
+    return this.box(doc, heading);
   }
 
   /** Every box title of the BL with the text read inside its box, in reading order, and the field it feeds. */
@@ -177,7 +219,7 @@ export class BlFieldExtractorService {
       .sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x);
     let emptyBox: Located | undefined;
     const values = labels.flatMap(label => {
-      const content = this.box(doc, label);
+      const content = [...this.box(doc, label), ...(field.kind === "vessel" ? this.voyageBeside(doc, label) : [])];
       if (!content.length) {
         emptyBox ??= { page: label.page, rect: { x: label.x, y: label.y, width: label.right - label.x, height: label.bottom - label.y } };
         return [];
@@ -186,6 +228,17 @@ export class BlFieldExtractorService {
       return [{ run, page: label.page, located: DocLayoutService.locateAll(run), heading: DocLayoutService.locateAll(label.run) }];
     });
     return { values, emptyBox };
+  }
+
+  /**
+   * RCL prints the vessel and the voyage in two boxes on one row ("Vessel" | "Voyage No."): the voyage
+   * box beside a vessel box is part of the value.
+   */
+  private voyageBeside(doc: BlDocument, label: Segment): Segment[] {
+    if (/VOY/i.test(label.text)) return [];
+    const voyage = [...doc.headings].find(heading => heading.page === label.page && heading.x > label.x &&
+      Math.abs(heading.y - label.y) < 0.012 && /^VOY(AGE)?\b/.test(DocLayoutService.normalize(heading.text)));
+    return voyage ? this.box(doc, voyage) : [];
   }
 
   private fromPatterns(doc: BlDocument, field: SiBlFieldDef): BlFieldValue[] {
@@ -330,9 +383,24 @@ export class BlFieldExtractorService {
   shippedOnBoard(doc: BlDocument): { vessel: BlFieldValue; port: BlFieldValue | null } | null {
     // A single line can stop mid-notation ("... BY EVER OATH" with the rest below): prefer the run that
     // reaches "AT <port>", and take one without a port ("... 29-11-2026 BY TS KEELUNG V.2606E") only if none does.
-    const found = BlFieldExtractorService.searchRuns(doc).map(run => ({ run, match: run.text.match(SHIPPED_ON_BOARD) }))
+    const runs = BlFieldExtractorService.searchRuns(doc);
+    const found = runs.map(run => ({ run, match: run.text.match(SHIPPED_ON_BOARD) }))
       .filter(entry => entry.match?.index !== undefined);
     const best = found.find(entry => entry.match![2]) ?? found[0];
+    // Port first ("… AT SONGKHLA, THAILAND BY PIRA BHUM V.657S"), only when no run has the usual order with a port.
+    const portFirst = best?.match![2] ? undefined : runs.map(run => ({ run, match: run.text.match(SHIPPED_ON_BOARD_PORT_FIRST) }))
+      .find(entry => entry.match?.index !== undefined);
+    if (portFirst) {
+      const { run } = portFirst;
+      const match = portFirst.match!;
+      const portStart = match.index! + match[0].indexOf(match[1]);
+      const vesselStart = run.text.indexOf(match[2], portStart + match[1].length);
+      const part = (start: number, length: number): BlFieldValue => {
+        const located = DocLayoutService.locate(run, start, start + length);
+        return { run: DocLayoutService.slice(run, start, start + length), page: located[0]?.page ?? 1, located };
+      };
+      return { vessel: part(vesselStart, match[2].length), port: part(portStart, match[1].length) };
+    }
     if (best) {
       const { run } = best;
       const match = best.match!;

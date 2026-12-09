@@ -4,6 +4,7 @@ import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import type { SiBlCheck, SiBlStatus } from "@/core/models/compare/siBl.model";
 import { DocumentRules } from "./documentRules";
 import { SiBlComparerService } from "./siBlComparer.service";
+import { SiHeadingAnalyzerService } from "./siHeadingAnalyzer.service";
 import { SI_BL_FIELDS } from "./siBlFields";
 
 /**
@@ -50,6 +51,7 @@ export type SampleCarrierSummary = {
 
 const PROBLEM: SiBlStatus[] = ["conflict", "missing"];
 const GOODS = new Set(["marks", "description", "goods"]);
+const PARTIES = new Set(["shipper", "consignee", "notify"]);
 const BOXES = new Set(SI_BL_FIELDS.map(field => field.id));
 
 /**
@@ -74,7 +76,20 @@ export class SampleEvaluation {
 
   /** Same box on both sides; goods are one check against another BL but marks / description against an SI. */
   private static sameCheck(changeId: string, checkId: string): boolean {
-    return changeId === checkId || (GOODS.has(changeId) && GOODS.has(checkId));
+    if (changeId === checkId || (GOODS.has(changeId) && GOODS.has(checkId))) return true;
+    // Checks with no box of their own catch corrections too: a misspelt word (TRAINGLE in the marks,
+    // SHENGHAI in the notify), missing wording the checklist asks for, a cut-off e-mail in a party box.
+    const kind = checkId.replace(/-\d+$/, "");
+    if (GOODS.has(changeId)) return kind === "spelling" || kind === "checklist";
+    return PARTIES.has(changeId) && (kind === "spelling" || kind === "email");
+  }
+
+  /** The rules ticked by default for this SI: the presets and what the SI itself suggests (the STR marks). */
+  private profileFor(si: OcrPageModel[]): CompareProfile {
+    const suggested = DocumentRules.fromSi(new SiHeadingAnalyzerService().analyze(structuredClone(si)));
+    const extra = DocumentRules.build(suggested, DocumentRules.defaults(suggested));
+    return { ...this.profile, checklist: [...this.profile.checklist ?? [], ...extra.checklist ?? []],
+      headingRules: [...this.profile.headingRules ?? [], ...extra.headingRules ?? []] };
   }
 
   /** What changed from `draft` to `final`, read box by box as the comparer reads a BL against a BL. */
@@ -94,14 +109,15 @@ export class SampleEvaluation {
     const report: SampleJobReport = { carrier: sample.carrier, job: sample.job, note: sample.note, form: null,
       finalFlags: [], finalReviews: 0, drafts: [] };
     try {
+      const profile = this.profileFor(sample.si);
       if (sample.final) {
-        const result = this.comparer.compare(structuredClone(sample.si), structuredClone(sample.final), this.profile);
+        const result = this.comparer.compare(structuredClone(sample.si), structuredClone(sample.final), profile);
         report.form = result.blForm ?? null;
         report.finalFlags = result.checks.filter(check => PROBLEM.includes(check.status)).map(SampleEvaluation.flag);
         report.finalReviews = result.checks.filter(check => check.status === "review").length;
       }
       for (const draft of sample.drafts) {
-        const result = this.comparer.compare(structuredClone(sample.si), structuredClone(draft.pages), this.profile);
+        const result = this.comparer.compare(structuredClone(sample.si), structuredClone(draft.pages), profile);
         report.form ??= result.blForm ?? null;
         report.drafts.push({ name: draft.name, flags: result.checks.filter(check => PROBLEM.includes(check.status)).length,
           corrections: sample.final ? this.corrections(draft.pages, sample.final, result.checks) : [] });

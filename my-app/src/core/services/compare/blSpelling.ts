@@ -15,17 +15,26 @@ ISSUE ISSUED KILOGRAMS LADEN LADING LIMITED LOADING LOCATION LOGISTICS MARKS MAR
 NATURAL NEGOTIABLE NETT NOTATION NOTIFY NUMBER NUMBERS OCEAN ONWARD ORIGIN ORIGINAL ORIGINALS PACKAGES PACKING PALLET PALLETS
 PARTICULARS PARTY PERMIT PIECES PLACE PLASTIC PORT PREPAID PRODUCT PRODUCTION PRODUCTS PROOFREAD QUANTITY RECEIPT REFERENCE
 REFERENCES RESIDENTIAL REVENUE ROLLS RUBBER SEALS SERVICE SHIPMENT SHIPPED SHIPPER SHIPPING SHRINKWRAPPED SIGNED STANDARD
-STREET TERMS TIRE TIRES TOTAL TOWER TRANSHIPMENT TRANSSHIPMENT TRIANGLE UNITS VESSEL VOYAGE WARD WEIGHT WOODEN
+STREET TERMS TIRE TIRES TOTAL TOWER TRADING TRANSHIPMENT TRANSSHIPMENT TRIANGLE UNITS VESSEL VOYAGE WARD WEIGHT WOODEN
+DISTRICT PROVINCE VILLAGE
 `.trim().split(/\s+/);
 
-export type SpellingSuspect = { word: string; suggestion: string };
+/**
+ * Ports, cities and countries on this business's BLs. The SI can spell them wrong too (SHENGHAI for
+ * SHANGHAI, ONE YY.221), so a word one edit from one of these is reported even when the SI has it.
+ */
+const PLACE_WORDS = `
+SHANGHAI QINGDAO NINGBO TIANJIN XIAMEN SHENZHEN GUANGZHOU DALIAN SHANDONG ZHEJIANG JIANGSU HAISHU PUDONG LINGANG
+PENANG MALAYSIA KLANG SONGKHLA HATYAI THAILAND BANGKOK VIETNAM CHENNAI PRADESH SINGAPORE INDONESIA KOREA JAPAN
+`.trim().split(/\s+/);
+
+/** `inReference`: the SI has the same spelling, so the SI may be what is wrong. */
+export type SpellingSuspect = { word: string; suggestion: string; inReference?: boolean };
 
 export class BlSpelling {
-  private static readonly WORDS = new Set(SHIPPING_WORDS);
-
   /** The words the system knows without anyone adding them, A to Z. */
   static builtIn(): string[] {
-    return [...SHIPPING_WORDS].sort();
+    return [...SHIPPING_WORDS, ...PLACE_WORDS].sort();
   }
 
   /** A word someone adds: English letters only, 5 to 40 of them (shorter words are not checked), upper case. */
@@ -65,20 +74,28 @@ export class BlSpelling {
   }
 
   /**
-   * BL words (5 letters or more) that are neither in the reference nor known words, yet one edit away
-   * from a known word. `added`: the words people added (they count as known shipping words). Each word
-   * is reported once.
+   * BL words (5 letters or more) that are not known words, yet one edit away from a known word. A word
+   * the reference has too is the SI's own wording and left alone, unless it is one edit from a place
+   * name: then it is reported with `inReference`. `added`: the words people added (they count as known
+   * shipping words). Each word is reported once.
    */
   static suspects(blWords: string[], referenceText: string, added: string[] = []): SpellingSuspect[] {
-    const dictionary = [...new Set([...SHIPPING_WORDS, ...added.map(word => word.toUpperCase())])];
-    const known = new Set([...BlSpelling.words(referenceText), ...dictionary]);
+    const dictionary = [...new Set([...SHIPPING_WORDS, ...PLACE_WORDS, ...added.map(word => word.toUpperCase())])];
+    const known = new Set(dictionary);
+    const reference = new Set(BlSpelling.words(referenceText));
     const seen = new Set<string>();
     const found: SpellingSuspect[] = [];
+    const near = (word: string, candidates: string[]) => candidates.find(candidate => candidate.length >= 5 &&
+      BlSpelling.oneEditApart(word, candidate) && !BlSpelling.sameStem(word, candidate));
     for (const word of blWords) {
       if (word.length < 5 || known.has(word) || seen.has(word)) continue;
       seen.add(word);
-      const suggestion = dictionary.find(candidate => candidate.length >= 5 && BlSpelling.oneEditApart(word, candidate) &&
-        !BlSpelling.sameStem(word, candidate));
+      if (reference.has(word)) {
+        const place = near(word, PLACE_WORDS);
+        if (place) found.push({ word, suggestion: place, inReference: true });
+        continue;
+      }
+      const suggestion = near(word, dictionary);
       if (suggestion) found.push({ word, suggestion });
     }
     return found;
