@@ -22,7 +22,7 @@ export type DocumentRule = {
   found?: { title: string; value: string };
 };
 
-/** Rules any shipment may need. All but the TEL / FAX rule are on by default (the reviewers' usual set). */
+/** Rules any shipment may need. All but the TEL / FAX, punctuation-spacing and thousands-comma rules are on by default (the reviewers' usual set). */
 const PRESETS: DocumentRule[] = [
   { id: "shipper-exact", label: "Shipper ต้องพิมพ์เหมือนทุกตัว", hint: "จุด คอมม่า เว้นวรรค เช่น CO.,LTD / 2ROAD (CO.,LTD. กับ CO., LTD. ถือว่าเหมือนกัน)",
     source: "preset", defaultOn: true, rule: { methods: { shipper: "exact" } } },
@@ -30,8 +30,15 @@ const PRESETS: DocumentRule[] = [
     source: "preset", defaultOn: false, rule: { forbiddenPhrases: [{ field: "shipper", phrase: "TEL" }, { field: "shipper", phrase: "FAX" }] } },
   { id: "parties-exact", label: "Consignee และ Notify ต้องพิมพ์เหมือนทุกตัว", hint: "ปกติระบบไม่สนจุด คอมม่า และเว้นวรรค",
     source: "preset", defaultOn: true, rule: { methods: { consignee: "exact", notify: "exact" } } },
-  { id: "gross-format", label: "น้ำหนักรวมต้องเขียนแบบเดียวกับ SI", hint: "เช่น 203,360.000 ถ้า BL เขียน 203360 ถือว่าผิด",
+  { id: "gross-format", label: "น้ำหนักรวมต้องเขียนแบบเดียวกับ SI", hint: "เช่น 203,360.000 ถ้า BL เขียน 203360 ถือว่าผิด (ศูนย์ท้ายทศนิยมไม่นับ: 203,360.00 ถือว่าเหมือน)",
     source: "preset", defaultOn: true, rule: { methods: { gross: "numberExact" } } },
+  { id: "ignore-case", label: "ไม่นับตัวพิมพ์เล็ก / ใหญ่ ในช่องที่ต้องพิมพ์เหมือนทุกตัว", hint: "เช่น To Order กับ TO ORDER ถือว่าเหมือนกัน (จุด คอมม่า เว้นวรรค ยังนับ)",
+    source: "preset", defaultOn: true, rule: { ignoreCase: true } },
+  { id: "ignore-punctuation-space", label: "ไม่นับเว้นวรรคข้างเครื่องหมาย - , : / ในช่องที่ต้องพิมพ์เหมือนทุกตัว",
+    hint: "เช่น BANGKOK -10110,THAILAND กับ BANGKOK- 10110, THAILAND ถือว่าเหมือนกัน (เว้นวรรคระหว่างคำ เช่น 2 ROAD / 2ROAD ยังนับ)",
+    source: "preset", defaultOn: false, rule: { ignorePunctuationSpace: true } },
+  { id: "ignore-thousands", label: "ไม่นับคอมม่าหลักพันในตัวเลขที่ต้องเขียนเหมือน SI", hint: "เช่น 203360.000 กับ 203,360.000 ถือว่าเหมือนกัน (เปิดเมื่อสายเรือ / ลูกค้ายอมรับ)",
+    source: "preset", defaultOn: false, rule: { ignoreThousands: true } },
   { id: "free-days", label: "ให้คนเช็ก free days", hint: "ระบบชี้บรรทัด DEMURRAGE / DETENTION ให้ คนยืนยันตัวเลข",
     source: "preset", defaultOn: true, rule: { checklist: [{ title: "free days (demurrage / detention)", keywords: ["DEMURRAGE", "DETENTION"] }] } },
   { id: "agent", label: "ให้คนเช็ก agent ปลายทาง", hint: "ระบบชี้คำ AGENCY / AGENT / DESTINATION OFFICE / APPLY TO ใน BL ให้",
@@ -47,7 +54,21 @@ export class DocumentRules {
 
   /** Rules this SI suggests: the STR triangle marks, then headings with no BL box of their own. */
   static fromSi(analysis: SiAnalysis): DocumentRule[] {
-    return [...DocumentRules.strMarks(analysis), ...DocumentRules.headingRules(analysis)];
+    return [...DocumentRules.strMarks(analysis), ...DocumentRules.houseStyle(analysis), ...DocumentRules.headingRules(analysis)];
+  }
+
+  /**
+   * How Teck Bee Hang's reviewers have every BL written, whatever the carrier (YY.156, YY.186, YY.221, YN.168,
+   * YP.114 corrections): no TEL / FAX in the shipper box, and the net weight as "NETT WEIGHT : … KGS" without a
+   * "G.W." line. Ticked when the SI's shipper is Teck Bee Hang.
+   */
+  private static houseStyle(analysis: SiAnalysis): DocumentRule[] {
+    const shipper = analysis.findings.find(finding => finding.checkId === "shipper");
+    if (!shipper || !/TECK\s*BEE\s*HANG/i.test(shipper.value)) return [];
+    return [{ id: "si-tbh-style", label: "แบบของ Teck Bee Hang: NETT WEIGHT เขียนเต็ม ไม่มี G.W. และช่อง Shipper ไม่มี TEL / FAX",
+      hint: "คนตรวจของลูกค้านี้แก้ทั้งสามข้อทุกสายเรือ (ถ้า SI เขียน N.W. / G.W. เอง BL ตาม SI ได้)",
+      source: "si", defaultOn: true,
+      rule: { weightWording: true, forbiddenPhrases: [{ field: "shipper", phrase: "TEL" }, { field: "shipper", phrase: "FAX" }] } }];
   }
 
   /**
@@ -105,14 +126,22 @@ export class DocumentRules {
    */
   static build(rules: DocumentRule[], selected: Iterable<string>, phrasesText = "", overrides: MethodOverrides = {}): CompareProfile {
     const on = new Set(selected);
-    const profile: Required<Omit<CompareProfile, "spellingWords" | "blForms">> = { requiredPhrases: [], forbiddenPhrases: [], methods: {}, headingRules: [], checklist: [] };
+    const profile: Required<Omit<CompareProfile, "spellingWords" | "blForms">> = { requiredPhrases: [], forbiddenPhrases: [], methods: {}, headingRules: [], checklist: [],
+      weightWording: false, ignoreCase: false, ignorePunctuationSpace: false, ignoreThousands: false };
     for (const { rule } of rules.filter(candidate => on.has(candidate.id))) {
       profile.requiredPhrases.push(...rule.requiredPhrases ?? []);
       profile.forbiddenPhrases.push(...rule.forbiddenPhrases ?? []);
       Object.assign(profile.methods, rule.methods);
       profile.headingRules.push(...rule.headingRules ?? []);
       profile.checklist.push(...rule.checklist ?? []);
+      profile.weightWording ||= Boolean(rule.weightWording);
+      profile.ignoreCase ||= Boolean(rule.ignoreCase);
+      profile.ignoreThousands ||= Boolean(rule.ignoreThousands);
+      profile.ignorePunctuationSpace ||= Boolean(rule.ignorePunctuationSpace);
     }
+    // Two ticked rules may forbid the same wording (the TEL / FAX preset and a customer's style).
+    profile.forbiddenPhrases = profile.forbiddenPhrases.filter((rule, index, all) =>
+      all.findIndex(other => other.field === rule.field && other.phrase === rule.phrase) === index);
     profile.requiredPhrases.push(...[...new Set(phrasesText.split(/\r?\n/).map(line => line.trim()).filter(Boolean))]);
     for (const [id, method] of Object.entries(overrides)) {
       if (method === "auto") delete profile.methods[id];

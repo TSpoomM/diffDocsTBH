@@ -76,7 +76,8 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
   { id: "net", label: "Total net weight (KGS)", kind: "number", optionalOnBl: true, neededWhenOnSi: true,
     si: { labels: ["NETT", "NET"], exact: true },
     bl: { labels: ["NET WEIGHT", "NETT WEIGHT"], pick: "maxNumber", patterns: [
-      /\bN\s*\.\s*W\s*\.?\s*:?\s*([\d,.]+)\s*KGS?\b/i, /\bNET+\s+WEIGHT\s*:?\s*([\d,.]+)\s*KGS?\b/i,
+      // "WEIGHT." : a speck on a scan read as a dot (KMTC YY.163 OBL).
+      /\bN\s*\.\s*W\s*\.?\s*:?\s*([\d,.]+)\s*KGS?\b/i, /\bNET+\s+WEIGHT\s*\.?\s*:?\s*([\d,.]+)\s*KGS?\b/i,
     ] } },
 ];
 
@@ -88,6 +89,11 @@ export const SI_BL_CHECK_OPTIONS: { id: string; label: string }[] = [
   { id: "vesselConsistency", label: "ชื่อเรือใน BL เหมือนกันทุกจุด" },
   { id: "containerNumbers", label: "เลขตู้ถูกต้อง (เช็กหลักสุดท้ายของเลขตู้)" },
   { id: "containerTotals", label: "น้ำหนัก/จำนวนแต่ละตู้ รวมแล้วเท่ากับยอดรวม" },
+  { id: "measurement", label: "Measurement (CBM) ไม่ว่าง และไม่ใช่น้ำหนักเป็นตัน" },
+  { id: "freeTime", label: "จำนวนวัน free time ตามที่ SI ขอ" },
+  { id: "weightWording", label: "การเขียนน้ำหนักในช่องสินค้า (NETT WEIGHT เต็ม ไม่มี G.W.)" },
+  { id: "marksLabel", label: "หัวข้อ MARKS ก่อน marks ที่พิมพ์ต่อจากรายละเอียดสินค้า" },
+  { id: "phoneCode", label: "รหัสพื้นที่เบอร์โทร/แฟกซ์ในช่องเดียวกันไม่ครบ (เช่น TEL 0111-… FAX 11-…)" },
   { id: "marks", label: "Marks & numbers" },
   { id: "description", label: "Description of goods" },
 ];
@@ -170,7 +176,7 @@ const AUTO_OPTIONS: Record<string, Omit<MethodOption, "method">> = {
 
 const OTHER_OPTIONS: Record<Exclude<CheckMethod, "auto">, Omit<MethodOption, "method">> = {
   exact: { label: "ต้องพิมพ์เหมือนกันทุกตัว", description: "จุด คอมม่า เว้นวรรคต้องเหมือน SI แต่ขึ้นบรรทัดใหม่ตรงไหนก็ได้" },
-  numberExact: { label: "ตัวเลขต้องพิมพ์เหมือนกัน", description: "203,360.000 เท่านั้น ถ้าเขียน 203360 ถือว่าผิด" },
+  numberExact: { label: "ตัวเลขต้องพิมพ์เหมือนกัน", description: "203,360.000 เท่านั้น ถ้าเขียน 203360 ถือว่าผิด (ศูนย์ท้ายทศนิยมไม่นับ)" },
   present: { label: "แค่มีอยู่ใน BL ก็พอ", description: "อยู่ช่องไหนก็ได้ เช่น PREPAID ใน OCEAN FREIGHT PREPAID" },
   manual: { label: "ให้คนดูเอง", description: "ระบบชี้ตำแหน่งให้ คนเป็นคนตัดสิน และติ๊ก “ตรวจแล้ว”" },
   off: { label: "ไม่ต้องตรวจ", description: "งานนี้ไม่ต้องการหัวข้อนี้ เช่น BL ของสายเรือไม่พิมพ์ค่านี้" },

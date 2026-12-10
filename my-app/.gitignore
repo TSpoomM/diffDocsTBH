@@ -42,3 +42,5 @@ bun.lockb
 
 # Real customer samples (SI / BL): confidential, kept local only
 /src/FileFor100Per/
+# Test fixtures read from real SI / BL documents: confidential, kept local only
+/src/core/services/compare/__fixtures__/

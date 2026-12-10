@@ -43,6 +43,11 @@ export type SiBlCheck = {
    * required wording, the shipped-on-board line built from the SI's vessel and port): where it came from.
    */
   expectedFrom?: string;
+  /**
+   * The label of the SI side's highlights when they mark where `expected` came from rather than the check's
+   * own text (the SI has no shipped-on-board line: its vessel / port of loading are marked).
+   */
+  siLabel?: string;
   /** The customer has a person decide this check ("ตรวจด้วยคน"); `reviewed` is that person's tick on the results page. */
   manual?: boolean;
   reviewed?: boolean;

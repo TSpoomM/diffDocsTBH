@@ -11,6 +11,7 @@ import { blFormApiService } from "@/core/services/client/blForm-api.service";
 import { BlFieldExtractorService } from "@/core/services/compare/blFieldExtractor.service";
 import { BlForms, TEACHABLE_FIELDS } from "@/core/services/compare/blForms";
 import { CompareService } from "@/core/services/compare/compare.service";
+import { PdfDocument } from "@/core/services/compare/pdfDocument";
 import { SiBlHighlightService } from "@/core/services/compare/siBlHighlight.service";
 
 type BlFormEditorProps = {
@@ -99,9 +100,7 @@ export class BlFormEditor extends Component<BlFormEditorProps, BlFormEditorState
 
   private async open() {
     try {
-      const pdfjs = await import("pdfjs-dist");
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-      const document = await pdfjs.getDocument({ data: await this.props.file.arrayBuffer() }).promise;
+      const document = await (await PdfDocument.open(await this.props.file.arrayBuffer())).promise;
       if (!this.mounted) return void document.loadingTask.destroy();
       this.document = document;
       this.setState({ totalPages: document.numPages, page: Math.min(this.state.page, document.numPages) }, () => void this.renderPage());

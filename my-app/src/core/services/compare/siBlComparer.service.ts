@@ -2,14 +2,14 @@ import type { ChecklistItem, CheckMethod, CompareProfile, ForbiddenPhrase, Headi
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import type { SiBlCheck, SiBlDiffPart, SiBlResult, SiBlStatus } from "@/core/models/compare/siBl.model";
 import type { BlFieldValue, FieldValue, LayoutItem, Located, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
-import { BlConsistencyService, type ReferenceTotals } from "./blConsistency.service";
+import { BlConsistencyService, type ReferenceTotals, type Tonnage } from "./blConsistency.service";
 import { BlSpelling } from "./blSpelling";
 import { BlFieldExtractorService, type BlDocument } from "./blFieldExtractor.service";
 import { BlForms } from "./blForms";
 import { ContinuationService } from "./continuation.service";
 import { PhrasePattern } from "./phrasePattern";
 import { DocLayoutService } from "./docLayout.service";
-import { ExactTextService } from "./exactText.service";
+import { ExactTextService, type ExactOptions } from "./exactText.service";
 import { SI_BL_FIELDS } from "./siBlFields";
 import { SiFieldExtractorService, type SiDocument, type SiGoodsSection } from "./siFieldExtractor.service";
 import { SiBlValueService, type DiffOp } from "./siBlValue.service";
@@ -32,11 +32,26 @@ type Reference = { name: string; isSi: boolean; field: (field: SiBlFieldDef) => 
  */
 /** Where the expected text of a rule ticked for this comparison comes from. */
 const PROFILE_RULE = "กฎที่เลือกเพิ่ม";
+/**
+ * Free time written with its number of days: "21 DAYS FREE TIME AT DESTINATION", "21 DAYS FREE DEMURRAGE AND 10 DAYS
+ * FREE DETENTION", "21 DAYS DETENTION & DEMURRAGE", "Applicable free time 21 da ys" (MAERSK, read with a space).
+ */
+const FREE_DAYS = /\b(\d{1,3})\s*D\s?A\s?Y\s?S?\s+(?:OF\s+)?(?:COMBINED\s+)?(?:FREE\b|DETENTION\b|DEMURR?AGE\b)|\bFREE\s*TIME\s*(?:OF\s*)?:?\s*(\d{1,3})\s*D\s?A\s?Y/gi;
+/** A goods line that is a short label and its value: "GROSS WT.: 1392 KG.", "DESTINATION: INDIA". */
+const LABELLED_LINE = /^[A-Z][A-Z .\/()'-]{1,24}:\s*\S/i;
+/** A container number starting the line (owner code + U/J/Z + 7 digits): "FTAU1108303/KMTC1689617". */
+const CONTAINER_LINE = /^[A-Z]{3}[UJZ]\s?\d{6}\s?\d\b/;
+/** The carrier's line counting the containers above the goods: "10X20' GP CONTAINERS :-", "5 X 40'HC CONTAINERS:". */
+const CONTAINER_SUMMARY = /^\s*(?:IN\s+)?\d+\s*X\s*\d{2}'?\s*(?:GP|HC|HQ|DC|DV|RF|RH|OT|FR|DRY|STD)?\s*CONTAINERS?\s*(?::\s*-?)?\s*$/i;
+/** Headings of a whole part of the goods, whose next line is their content, not a sibling label. */
+const SECTION_TITLE = /\b(?:MARKS|DESCRIPTION|GOODS|PARTICULARS|CONTAINS?|COMMODITY|REMARKS?|ATTACHMENT|AGENT'?S?|DESTINATION\s+OFFICE)\b/i;
 
 export class SiBlComparerService {
   private readonly siReader = new SiFieldExtractorService();
   private readonly blReader = new BlFieldExtractorService();
   private readonly consistency = new BlConsistencyService();
+  /** How strict "exact" and "numberExact" are for the comparison running (ticked rules). */
+  private writing: { exact: ExactOptions; ignoreThousands: boolean; spellingWords: string[] } = { exact: {}, ignoreThousands: false, spellingWords: [] };
 
   /** `whole`: the full values compared, when `evidence` marks only the differing words inside them. */
   private static check(base: Omit<SiBlCheck, "siPage" | "blPage" | "siRects" | "blRects">, siPage: number,
@@ -101,12 +116,16 @@ export class SiBlComparerService {
 
   /** Every character the same except where lines break; a scanned BL only gets "check by eye", since OCR misreads characters. */
   private static exactCheck(base: Pick<SiBlCheck, "id" | "label" | "expected" | "actual">, si: FieldValue, bl: BlFieldValue,
-    ref: string): SiBlCheck {
-    const result = ExactTextService.compare(si.run, bl.run);
+    ref: string, options: ExactOptions = {}, spellingWords: string[] = []): SiBlCheck {
+    const result = ExactTextService.compare(si.run, bl.run, options);
     if (result.status === "matched") return SiBlComparerService.check({ ...base, status: "matched" }, si.page, { si: si.located, bl: bl.located });
     const ocr = SiBlComparerService.isOcr(bl.run);
-    return SiBlComparerService.check({ ...base, status: ocr ? "review" : result.status, diff: result.parts,
-      note: SiBlComparerService.joinNotes(SiBlComparerService.exactNote(result.missing, result.extra, ref),
+    // Every difference is an SI misspelling the BL put right (SHENGHAI -> SHANGHAI): a person confirms, it is not a BL error.
+    const corrected = BlSpelling.corrected(result.missing.join(" "), result.extra.join(" "), spellingWords);
+    const spellingNote = corrected ? `${ref.trim()} น่าจะสะกดผิด: ${corrected.map(pair => `${pair.si} (BL เขียน ${pair.bl})`).join(" · ")} ` +
+      "BL แก้ให้ถูกแล้ว โปรดยืนยันว่ายอมรับได้" : undefined;
+    return SiBlComparerService.check({ ...base, status: ocr || corrected ? "review" : result.status, diff: result.parts,
+      note: SiBlComparerService.joinNotes(spellingNote, SiBlComparerService.exactNote(result.missing, result.extra, ref),
         ocr ? SiBlComparerService.OCR_NOTE : undefined) }, si.page,
     { si: result.si, bl: result.bl }, { si: si.located, bl: bl.located });
   }
@@ -125,11 +144,17 @@ export class SiBlComparerService {
       return SiBlComparerService.check({ ...base, status: "missing", note: "พบช่องนี้ใน BL แต่ไม่มีข้อความ" }, si.page,
         { si: si.located, bl: bl.emptyBox ? [bl.emptyBox] : [] });
     }
-    if (method === "exact") return SiBlComparerService.exactCheck(base, si, bl, ref);
+    if (method === "exact") return SiBlComparerService.exactCheck(base, si, bl, ref, this.writing.exact, this.writing.spellingWords);
     if (method === "numberExact") {
       const siWritten = SiBlValueService.numberText(si.run.text);
       const blWritten = SiBlValueService.numberText(bl.run.text);
-      const same = siWritten !== null && siWritten === blWritten;
+      // Zeros at the end of the decimals don't count (111,360.000 = 111,360.00, as reviewers accept);
+      // the thousands comma does (203360.000 is wrong), unless a ticked rule lets it pass.
+      const trim = (written: string | null) => {
+        const short = written?.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") ?? null;
+        return short !== null && this.writing.ignoreThousands ? short.replace(/,/g, "") : short;
+      };
+      const same = siWritten !== null && trim(siWritten) === trim(blWritten);
       return SiBlComparerService.check({ ...base, status: same ? "matched" : "conflict",
         diff: same ? undefined : [{ kind: "missing", text: siWritten ?? si.run.text }, { kind: "extra", text: blWritten ?? bl.run.text }],
         note: same ? undefined : SiBlValueService.number(si.run.text) === SiBlValueService.number(bl.run.text) ?
@@ -150,6 +175,12 @@ export class SiBlComparerService {
     const siValue = SiBlValueService.normalized(field.kind, si.run.text);
     const blValue = SiBlValueService.normalized(field.kind, bl.run.text);
     const evidence = { si: si.located, bl: bl.located };
+    // A draft printed before loading leaves the day as XX ("XX.NOV.2026", "XX/11/2026") or says "** NOT FINAL **":
+    // nothing to compare yet.
+    if (field.kind === "date" && blValue === null && /\bXX\b|\bNOT\s+FINAL\b/i.test(actual)) {
+      return SiBlComparerService.check({ ...base, status: "review",
+        note: `BL ยังไม่ใส่วันที่ (${actual.replace(/\s+/g, " ")}) ปกติของ draft ก่อนเรือออก โปรดตรวจวันที่อีกครั้งใน BL ฉบับจริง` }, si.page, evidence);
+    }
     if (siValue === null || blValue === null) {
       return SiBlComparerService.check({ ...base, status: "review",
         note: `อ่านค่า${siValue === null ? ref : " BL ที่ตรวจ"} ในรูปแบบที่ใช้เทียบไม่ได้ โปรดตรวจด้วยคน` }, si.page, evidence);
@@ -159,6 +190,71 @@ export class SiBlComparerService {
     if (siValue === blValue) return SiBlComparerService.check({ ...base, status: "matched" }, si.page, evidence);
     return SiBlComparerService.check({ ...base, status: field.differenceNeedsReview ? "review" : "conflict", diff,
       note: field.differenceNeedsReview }, si.page, evidence);
+  }
+
+  /**
+   * The customer's way of writing weights in the goods (see CompareProfile.weightWording): the net weight in full
+   * ("N.W.: 201,600.00 KGS" became "NETT WEIGHT : 201,600.00 KGS" on ONE YY.186 / YY.221) and no "G.W." line the
+   * carrier added. A BL with no net weight at all is the net check's to report.
+   */
+  private checkWeightWording(si: OcrPageModel[], blDoc: BlDocument, tonnes: Tonnage[] = []): SiBlCheck[] {
+    const siText = si.map(page => page.text).join("\n");
+    const abbreviation = (letter: "N" | "G") => new RegExp(`\\b${letter}\\s*\\.\\s*W\\s*\\.?\\s*:?\\s*[\\d,.]+\\s*KGS?\\b`, "gi");
+    // The SI's net weight, so a per-pallet "NETT WEIGHT: 1260 KGS" in the marks is not taken for the total.
+    const siNet = tonnes.find(weight => weight.from.startsWith("NET "))?.value;
+    const find = (pattern: RegExp, total = false) => {
+      for (const run of blDoc.rows) {
+        for (const match of run.text.matchAll(pattern)) {
+          const kgs = SiBlValueService.number(match[0].replace(/^[^\d]*/, ""));
+          if (total && siNet !== undefined && (kgs === null || Math.abs(kgs / 1000 - siNet) > 0.0005)) continue;
+          return { text: match[0], located: DocLayoutService.locate(run, match.index!, match.index! + match[0].length) };
+        }
+      }
+      return null;
+    };
+    const full = find(/\bNET+\s+WEIGHT\s*:?\s*[\d,.]+\s*KGS?\b/gi, true);
+    const inSi = (letter: "N" | "G") => abbreviation(letter).test(siText);
+    const shortNet = inSi("N") ? null : find(abbreviation("N"));
+    const shortGross = inSi("G") ? null : find(abbreviation("G"));
+    if (!full && !shortNet) return [];
+    const wrong = [...(!full && shortNet ? [{ found: shortNet, fix: "เขียนเต็มเป็น NETT WEIGHT : … KGS" }] : []),
+      ...(shortGross ? [{ found: shortGross, fix: "ลบบรรทัด G.W. ออก (SI ไม่มี)" }] : [])];
+    return [SiBlComparerService.check({ id: "weightWording", label: "การเขียนน้ำหนักในช่องสินค้า",
+      expected: "NETT WEIGHT : (น้ำหนักสุทธิ) KGS · ไม่มี G.W.", expectedFrom: PROFILE_RULE,
+      actual: [full?.text, ...wrong.map(entry => entry.found.text)].filter(Boolean).join(" · "),
+      status: wrong.length ? "conflict" : "matched",
+      note: wrong.length ? wrong.map(entry => `BL เขียน ${entry.found.text.trim()}: ${entry.fix}`).join(" · ") : undefined },
+    1, { si: [], bl: (wrong.length ? wrong.map(entry => entry.found) : [full!]).flatMap(entry => entry.located) })];
+  }
+
+  /** Each "N DAYS FREE …" on these pages: the number and where it is. */
+  private static freeDays(pages: OcrPageModel[]): { days: number; text: string; located: Located[] }[] {
+    return pages.flatMap(page => {
+      const run = DocLayoutService.run(DocLayoutService.items(page));
+      return [...run.text.matchAll(FREE_DAYS)].map(match => ({ days: Number(match[1] ?? match[2]), text: match[0].replace(/\s+/g, " ").trim(),
+        located: DocLayoutService.locate(run, match.index!, match.index! + match[0].length) }));
+    });
+  }
+
+  /**
+   * The free time the SI asks for ("ISSUE OBL 21 DAYS FREE TIME AT DESTINATION", "PLEASE SHOW ON OBL: 21 DAY FREE TIME")
+   * must be on the BL with the same number of days. How the carrier words it is the reviewers' call (RCL's
+   * "21 DAYS FREE DEMURRAGE" was accepted), the number is not: KMTC YY.163 went out without it.
+   */
+  private checkFreeTime(si: OcrPageModel[], bl: OcrPageModel[]): SiBlCheck[] {
+    const asked = SiBlComparerService.freeDays(si)[0];
+    if (!asked) return [];
+    const base = { id: "freeTime", label: "Free time ที่ SI ขอ", expected: asked.text };
+    const shown = SiBlComparerService.freeDays(bl);
+    if (!shown.length) {
+      return [SiBlComparerService.check({ ...base, actual: "", status: "missing",
+        note: `SI ขอให้ BL แสดง ${asked.days} วัน free time แต่ไม่พบใน BL โปรดให้สายเรือเพิ่ม` }, asked.located[0]?.page ?? 1,
+      { si: asked.located, bl: [] })];
+    }
+    const other = shown.filter(entry => entry.days !== asked.days);
+    return [SiBlComparerService.check({ ...base, actual: shown.map(entry => entry.text).join(" · "), status: other.length ? "conflict" : "matched",
+      note: other.length ? `SI ขอ ${asked.days} วัน แต่ BL เขียน ${other.map(entry => entry.days).join(", ")} วัน` : undefined },
+    asked.located[0]?.page ?? 1, { si: asked.located, bl: (other.length ? other : shown).flatMap(entry => entry.located) })];
   }
 
   /**
@@ -188,7 +284,13 @@ export class SiBlComparerService {
         other.row === segment.row && other.x > segment.right && other.x - segment.right < 0.05);
       // The value may follow a rule ("AGENT'S AT DESTINATION:" / "-----" / "OCEAN NETWORK EXPRESS (CHINA)", ONE YY.186).
       const next = block.slice(index + 1).find(candidate => !DocLayoutService.isSeparator(candidate)) ?? this.lineBelow(blDoc, segment);
-      return !valueBeside && (!next || heading.test(next.text.trim()));
+      if (valueBeside) return false;
+      if (!next || heading.test(next.text.trim())) return true;
+      // A label list in the marks: "DOP:" followed by "GROSS WT.: 1392 KG." leaves DOP empty too (CANVAS YP.119).
+      // Not a section title ("DESCRIPTION OF GOODS:" then "COMMODITY: …"), whose next line is its content.
+      // Or the marks end on the label and the container list follows ("DOP:" then "FTAU1108303/KMTC1689617", KMTC YY.163).
+      return !SECTION_TITLE.test(segment.text) && (LABELLED_LINE.test(next.text.trim()) || CONTAINER_LINE.test(next.text.trim())) &&
+        Math.abs(next.x - segment.x) < 0.01;
     }));
     return blanks.map((segment, index) => SiBlComparerService.check({
       id: `blank-${index}`, label: "หัวข้อที่ไม่มีข้อมูลใน BL", expected: `${segment.text.trim()} (ต้องมีข้อมูล)`, expectedFrom: "กฎของระบบ",
@@ -213,11 +315,25 @@ export class SiBlComparerService {
     // The SI has no such line: it is put together from the SI's vessel and port of loading.
     const expected = `SHIPPED ON BOARD BY ${siVessel.run.text.trim()} AT ${siPort.run.text.trim()}`;
     const expectedFrom = `ระบบประกอบจากชื่อเรือและ Port of loading ใน${ref.name}`;
-    // The notation is built from these two SI values, so they are what the SI side marks.
+    // The notation is built from these two SI values, so they are what the SI side marks, named as such.
     const siLocated = [...siVessel.located, ...siPort.located];
+    const siLabel = (parts: string[]) => `${label} ← ${parts.join(" / ")} ใน${ref.name}`;
     const found = this.blReader.shippedOnBoard(blDoc);
+    // The carrier's own "Shipped On Board" box with the date, port and vessel (KMTC "Date Oct.10,2026 PENANG,
+    // MALAYSIA / ZHONG GU YING KOU 2607N"): reviewers accept it in place of the line. A box with the date alone
+    // ("SHIPPED ON BOARD 29-11-2026", ONE YY.186) is not enough: they asked for the line.
+    const box = found || !siAsks ? null : this.blReader.onBoardBox(blDoc);
+    const boxWords = new Set(SiBlValueService.tokens(box?.text ?? "").map(token => token.key));
+    const portWord = SiBlValueService.tokens(siPort.run.text)[0]?.key;
+    const voyage = siVessel.run.text.match(/\b\d{2,}[A-Z]{0,2}\b(?!.*\b\d{2,}[A-Z]{0,2}\b)/i)?.[0].toUpperCase();
+    if (box && ((portWord && boxWords.has(portWord)) || (voyage && boxWords.has(voyage)))) {
+      return [SiBlComparerService.check({ id, label, siLabel: siLabel(["Vessel", "Port of loading"]), expected, expectedFrom,
+        actual: box.text, status: "review",
+        note: "BL ไม่มีข้อความ SHIPPED ON BOARD BY ... AT ... แต่มีช่อง Shipped On Board ของฟอร์มพร้อมวันที่ โปรดตรวจว่าวันที่ ชื่อเรือ และท่าเรือในช่องนั้นถูกต้อง" },
+      siVessel.page, { si: siLocated, bl: box.located })];
+    }
     if (!found) {
-      return siAsks ? [SiBlComparerService.check({ id, label, expected, expectedFrom, actual: "", status: "missing",
+      return siAsks ? [SiBlComparerService.check({ id, label, siLabel: siLabel(["Vessel", "Port of loading"]), expected, expectedFrom, actual: "", status: "missing",
         note: "ไม่พบข้อความ SHIPPED ON BOARD BY ... AT ... ใน BL (SI ขอให้ BL แสดงวันที่ ON BOARD)" }, siVessel.page, { si: siLocated, bl: [] })] : [];
     }
     const ocr = SiBlComparerService.isOcr(found.vessel.run);
@@ -228,13 +344,23 @@ export class SiBlComparerService {
     const port = found.port ? SiBlComparerService.diffStatus(SiBlValueService.diff(SiBlValueService.tokens(siPort.run.text, ["PORT"]),
       SiBlValueService.tokens(found.port.run.text, ["PORT"])), ocr) : { status: "matched" as SiBlStatus, ocrDoubt: false };
     const rank: Record<SiBlStatus, number> = { matched: 0, review: 1, missing: 2, conflict: 3 };
-    const status = rank[vesselStatus] >= rank[port.status] ? vesselStatus : port.status;
-    return [SiBlComparerService.check({ id, label, expected, expectedFrom, status,
+    // Asked for an on-board date, the BL must show it somewhere: a dated notation or the on-board date box
+    // (OOCL YN.168 draft 1 had neither: "SHIPPED ON BOARD BY OOCL HAMBURG V.172N AT PENANG, MALAYSIA ON").
+    const onboardBox = siAsks && !found.dated ? this.blReader.field(blDoc, field("onboard")) : null;
+    const undated = siAsks && !found.dated && !onboardBox?.run.text.trim();
+    const worst = rank[vesselStatus] >= rank[port.status] ? vesselStatus : port.status;
+    const status = undated && rank[worst] < rank.conflict ? "conflict" : worst;
+    // Only the SI value that differs is marked (a wrong vessel does not mark the port of loading too).
+    const wrong = [...(vesselStatus !== "matched" ? [{ name: "Vessel", located: siVessel.located }] : []),
+      ...(port.status !== "matched" ? [{ name: "Port of loading", located: siPort.located }] : [])];
+    const marked = wrong.length ? wrong : [{ name: "Vessel", located: siVessel.located }, { name: "Port of loading", located: siPort.located }];
+    return [SiBlComparerService.check({ id, label, siLabel: siLabel(marked.map(part => part.name)), expected, expectedFrom, status,
       actual: `SHIPPED ON BOARD BY ${found.vessel.run.text.trim()}${found.port ? ` AT ${found.port.run.text.trim()}` : ""}`,
       note: SiBlComparerService.joinNotes(vesselStatus === "conflict" ? `ชื่อเรือ/เที่ยวเรือไม่ตรงกับ${ref.name}` : undefined,
         port.status === "conflict" ? `ท่าเรือต้นทางไม่ตรงกับ${ref.name}` : undefined,
-        port.ocrDoubt ? SiBlComparerService.OCR_NOTE : undefined, found.port ? undefined : "BL ไม่ได้ระบุท่าเรือในข้อความนี้ (ระบุแค่ชื่อเรือ)") },
-    siVessel.page, { si: siLocated, bl: [...found.vessel.located, ...(found.port?.located ?? [])] })];
+        port.ocrDoubt ? SiBlComparerService.OCR_NOTE : undefined, found.port ? undefined : "BL ไม่ได้ระบุท่าเรือในข้อความนี้ (ระบุแค่ชื่อเรือ)",
+        undated ? `ข้อความนี้ไม่มีวันที่ขึ้นเรือ และช่องวันที่ On board ก็ว่าง แต่${ref.name} ขอให้ BL แสดงวันที่ ON BOARD โปรดให้สายเรือเติม (เช่น ON XX NOV 2026)` : undefined) },
+    siVessel.page, { si: marked.flatMap(part => part.located), bl: [...found.vessel.located, ...(found.port?.located ?? [])] })];
   }
 
   /** The reference's value printed anywhere on the BL, under whatever heading ("PREPAID" in "OCEAN FREIGHT PREPAID"). */
@@ -266,11 +392,21 @@ export class SiBlComparerService {
     const value = this.blReader.field(doc, field, siValue);
     if (!value || field.kind !== "text" || !ContinuationService.marker(value.run.text)) return value;
     const blocks = this.blReader.goodsBlocks(doc);
-    const own = new Set(doc.segments.filter(segment => value.run.spans.some(span => segment.run.spans.some(other => other.item === span.item))));
-    return ContinuationService.extend(value, marker => {
-      const goods = ContinuationService.blLines(blocks, marker);
-      return (goods.length ? goods : ContinuationService.boxLines(doc.blocks, marker, own)).map(segment => segment.run);
-    });
+    // A continuation may end in another marker (ONE: the box ends "CN>", the "CN>" lines end "…**",
+    // and the "**BUYER'S …" lines follow): each link is followed once.
+    let current = value;
+    const followed = new Set<string>();
+    for (let marker = ContinuationService.marker(current.run.text); marker && !followed.has(marker); marker = ContinuationService.marker(current.run.text)) {
+      followed.add(marker);
+      const own = new Set(doc.segments.filter(segment => current.run.spans.some(span => segment.run.spans.some(other => other.item === span.item))));
+      const next = ContinuationService.extend(current, found => {
+        const goods = ContinuationService.blLines(blocks, found);
+        return (goods.length ? goods : ContinuationService.boxLines(doc.blocks, found, own, doc.headings)).map(segment => segment.run);
+      });
+      if (next === current) break;
+      current = next;
+    }
+    return current;
   }
 
   /** The port box an empty place-of-receipt / place-of-delivery box stands for on a port-to-port BL. */
@@ -415,6 +551,37 @@ export class SiBlComparerService {
   }
 
   /**
+   * Marks printed straight after the description, in the same column, need a title of their own: reviewers
+   * added "MARKS:" above "STR" when MAERSK ran them on from "PACKING: …" (YN.173), and CANVAS prints
+   * "SHIPPING MARKS:". Marks in a column of their own (Evergreen, ONE, KMTC) need none.
+   */
+  private checkMarksLabel(sections: SiGoodsSection[], blDoc: BlDocument): SiBlCheck[] {
+    const marks = sections.find(section => section.id === "marks");
+    const description = sections.find(section => section.id === "description");
+    if (!marks || !description) return [];
+    const blocks = this.blReader.goodsBlocks(blDoc);
+    const windows = SiBlComparerService.goodsWindows(blocks);
+    const matched = (section: SiGoodsSection) => {
+      const lines = section.lines.filter(line => SiBlValueService.tokens(line.text).length);
+      const ranked = SiBlComparerService.rankWindows(windows, lines);
+      return lines.map(line => this.matchGoodsLine(line, ranked, blDoc)).filter(match => match.kind === "matched");
+    };
+    const descriptionLines = new Set(matched(description).flatMap(match => match.segments));
+    // In the SI's order: a watermark merged into a later line can shift where that line seems to sit.
+    const firstMarks = matched(marks)[0]?.segments.sort((a, b) => a.y - b.y)[0];
+    // The marks paragraph starts above the SI's first marks line when the BL adds the triangle (STR / 20 / H6).
+    const first = firstMarks && blocks.find(candidate => candidate.includes(firstMarks))?.[0];
+    // The goods line nearest above it in the same column, a blank line or two away at most.
+    const above = first && blocks.flat().filter(segment => segment.page === first.page && Math.abs(segment.x - first.x) < 0.02 &&
+      segment.y < first.y && first.y - segment.y < 0.05).sort((a, b) => b.y - a.y)[0];
+    if (!first || !above || !descriptionLines.has(above)) return [];
+    return [SiBlComparerService.check({ id: "marksLabel", label: "หัวข้อ MARKS ก่อน marks", expected: `MARKS: (บรรทัดก่อน ${first.text.trim()})`,
+      expectedFrom: "กฎของระบบ", actual: `${above.text.trim()} / ${first.text.trim()}`, status: "review",
+      note: `marks พิมพ์ต่อจากรายละเอียดสินค้าในช่องเดียวกัน (${above.text.trim()} แล้วตามด้วย ${first.text.trim()}) โดยไม่มีหัวข้อ MARKS: คั่น โปรดให้สายเรือเพิ่ม MARKS: ก่อนบรรทัดแรกของ marks` },
+    first.page, { si: [], bl: DocLayoutService.locateAll(first.run) })];
+  }
+
+  /**
    * Each SI goods column checked line by line, so text the BL moves (to page 2, into the
    * container list, into the consignee box) is still found. BL lines inside the paragraphs
    * that carry the SI's goods but match no SI line are reported as extra.
@@ -451,7 +618,7 @@ export class SiBlComparerService {
       let plural = false;
       const worsen = (next: SiBlStatus) => { if (rank[next] > rank[status]) status = next; };
       for (const match of matches) {
-        const exactResult = strict && match.kind === "matched" ? ExactTextService.compare(match.si, match.bl!) : null;
+        const exactResult = strict && match.kind === "matched" ? ExactTextService.compare(match.si, match.bl!, this.writing.exact) : null;
         if (exactResult && exactResult.status !== "matched") {
           // Same words, written differently: every character counts for this customer.
           const ocr = SiBlComparerService.isOcr(match.bl!);
@@ -638,7 +805,11 @@ export class SiBlComparerService {
    * check already reports (a required wording written wrong) are left to that check.
    */
   private checkSpelling(blDoc: BlDocument, referenceText: string, reported: Set<LayoutItem>, added: string[]): SiBlCheck[] {
-    const lines = blDoc.segments.filter(segment => !blDoc.headings.has(segment) && !segment.run.spans.some(span => reported.has(span.item)));
+    // The form's own printed sentences, mostly in small letters ("See clause 22 on reverse of this bill of Landing.",
+    // RCL), are the carrier's stationery, not what it typed for this shipment: nothing there is the carrier's to fix.
+    const formText = (segment: Segment) => (segment.text.match(/[a-z]/g) ?? []).length > (segment.text.match(/[A-Z]/g) ?? []).length;
+    const lines = blDoc.segments.filter(segment => !blDoc.headings.has(segment) && !formText(segment) &&
+      !segment.run.spans.some(span => reported.has(span.item)));
     // Words as printed: pieces drawn touching are one word ("CN.IMPOR" + "T@MAERSK.COM" on MAERSK), and
     // e-mail addresses and links are not words.
     const printed = (segment: Segment) => ExactTextService.layout(segment.run).text.replace(/\S*(?:@|:\/\/|www\.)\S*/gi, " ");
@@ -668,9 +839,9 @@ export class SiBlComparerService {
   private static readonly EMAIL = /[A-Z0-9._%+-]+@([A-Z0-9-]+(?:\.[A-Z0-9-]+)*)/gi;
 
   /**
-   * E-mail addresses whose domain stops short ("WANGYUXIN@CORRIE-MACCOLL" without ".COM", RCL YY.218): the
+   * E-mail addresses whose domain stops short ("NAME@SAMPLE-COMPANY" without ".COM", RCL): the
    * SI may have the same slip, so no reference can catch it. An address wrapped onto the next line
-   * ("…@CORRIE-" / "MACCOLL.COM") is read whole first.
+   * ("…@SAMPLE-" / "COMPANY.COM") is read whole first.
    */
   private checkEmails(blDoc: BlDocument, referenceText: string): SiBlCheck[] {
     const segments = blDoc.segments.filter(segment => !blDoc.headings.has(segment));
@@ -682,7 +853,7 @@ export class SiBlComparerService {
       for (const match of segment.text.matchAll(SiBlComparerService.EMAIL)) {
         const domain = match[1];
         if (domain.includes(".")) continue;
-        // At the end of a line it may be wrapped: the next line carries the rest ("MACCOLL.COM", ".COM").
+        // At the end of a line it may be wrapped: the next line carries the rest ("COMPANY.COM", ".COM").
         const endsLine = match.index! + match[0].length >= segment.text.trimEnd().length;
         const next = endsLine ? below(segment)?.text.trim().split(/\s+/)[0] ?? "" : "";
         if (next && !next.includes("@") && /^\.?[A-Z0-9-]*\.[A-Z]{2,}/i.test(next)) continue;
@@ -698,6 +869,38 @@ export class SiBlComparerService {
           sameOnSi ? "SI ก็เขียนแบบนี้ โปรดยืนยันอีเมลที่ถูกกับลูกค้า" : undefined,
           ocr ? "BL นี้เป็นเอกสารสแกน OCR อาจอ่านตกไป โปรดดูของจริง" : undefined) },
       segment.page, { si: [], bl: DocLayoutService.locateAll(segment.run) });
+    });
+  }
+
+  /**
+   * Numbers in one party box sharing their exchange but not their area code, one being the other's cut short
+   * (OOCL: "TEL : 0111-2222 3333" then "FAX : 11-2222 4444", the FAX's "01" lost). The SI may carry the
+   * same slip, so a person confirms.
+   */
+  private checkPhoneCodes(blDoc: BlDocument, referenceText: string): SiBlCheck[] {
+    const reference = referenceText.toUpperCase().replace(/\s+/g, " ");
+    return ["shipper", "consignee", "notify"].flatMap(id => {
+      const value = this.blField(blDoc, SI_BL_FIELDS.find(field => field.id === id)!);
+      if (!value) return [];
+      const numbers = [...value.run.text.matchAll(/\b(TEL|FAX|PHONE|MOBILE)\b\s*[.:]?\s*((?:\+?\(?\d+\)?[-\s]?){2,})/gi)]
+        .flatMap(match => {
+          const [area, exchange] = match[2].match(/\d+/g) ?? [];
+          return area && exchange ? [{ kind: match[1].toUpperCase(), text: match[2].trim(), area, exchange }] : [];
+        });
+      const short = numbers.flatMap(number => numbers.filter(other => other !== number &&
+        other.exchange === number.exchange && other.area !== number.area &&
+        number.area.endsWith(other.area)).map(other => ({ full: number, cut: other })));
+      return short.slice(0, 1).map(({ full, cut }) => {
+        const fixed = cut.text.replace(cut.area, full.area);
+        const sameOnSi = reference.includes(cut.text.toUpperCase().replace(/\s+/g, " "));
+        return SiBlComparerService.check({ id: `phoneCode-${id}`, label: "รหัสพื้นที่เบอร์โทร/แฟกซ์ไม่ครบ",
+          expected: `${cut.kind} ${fixed}`, expectedFrom: `${full.kind} ${full.text} ในช่องเดียวกัน`, actual: `${cut.kind} ${cut.text}`,
+          status: "review", note: SiBlComparerService.joinNotes(
+            `${cut.kind} ${cut.text} ขึ้นต้นด้วย ${cut.area} แต่ ${full.kind} ${full.text} ในช่องเดียวกันใช้ ${full.area} ` +
+            `รหัสพื้นที่น่าจะหายไป (ควรเป็น ${fixed}) โปรดตรวจ`,
+            sameOnSi ? "SI ก็เขียนแบบนี้ โปรดยืนยันเบอร์ที่ถูกกับลูกค้า" : undefined) },
+        value.page, { si: [], bl: value.located });
+      });
     });
   }
 
@@ -724,7 +927,7 @@ export class SiBlComparerService {
   /** The profile check a result belongs to ("blank-2" comes from "blankFields"). */
   private static checkIdOf(resultId: string): string {
     return resultId.startsWith("blank-") ? "blankFields" : resultId.startsWith("spelling-") ? "spelling" :
-      resultId.startsWith("email-") ? "email" : resultId;
+      resultId.startsWith("email-") ? "email" : resultId.startsWith("phoneCode-") ? "phoneCode" : resultId;
   }
 
   private static readonly STATUS_WORDS: Record<SiBlStatus, string> = {
@@ -760,13 +963,17 @@ export class SiBlComparerService {
   }
 
   /** The reference's total packages and gross weight, for the container lines to add up to. */
-  private referenceTotals(ref: Reference): ReferenceTotals {
+  private referenceTotals(ref: Reference, refPages: OcrPageModel[]): ReferenceTotals {
     const total = (id: string) => {
       const value = ref.field(SI_BL_FIELDS.find(field => field.id === id)!);
       const number = value ? SiBlValueService.number(value.run.text) : null;
       return value && number !== null ? { value: number, located: value.located } : null;
     };
-    return { name: ref.name.trim(), packages: total("packages"), gross: total("gross") };
+    const net = total("net");
+    const quantity = BlConsistencyService.tonnesIn(refPages.map(page => DocLayoutService.run(DocLayoutService.items(page))), true);
+    return { name: ref.name.trim(), packages: total("packages"), gross: total("gross"),
+      tonnes: [...quantity, ...(net ? [{ value: net.value / 1000, from: `NET ${net.value.toLocaleString("en-US")} KGS ใน${ref.name}`,
+        fromReference: true, located: net.located }] : [])] };
   }
 
   /** The BL checked against itself (vessel named the same everywhere, containers adding up); no SI needed. */
@@ -776,6 +983,7 @@ export class SiBlComparerService {
       ...this.consistency.checkVessel(blDoc),
       ...this.consistency.checkContainerNumbers(blDoc, containers),
       ...this.consistency.checkContainerTotals(blDoc, containers, reference),
+      ...this.consistency.checkMeasurement(blDoc, containers, reference),
     ];
   }
 
@@ -807,6 +1015,8 @@ export class SiBlComparerService {
    * draft; a BL reference is read box by box like the BL it is compared with.
    */
   compare(si: OcrPageModel[], bl: OcrPageModel[], profile?: CompareProfile): SiBlResult {
+    this.writing = { exact: { ignoreCase: Boolean(profile?.ignoreCase), ignorePunctuationSpace: Boolean(profile?.ignorePunctuationSpace) },
+      ignoreThousands: Boolean(profile?.ignoreThousands), spellingWords: profile?.spellingWords ?? [] };
     const blDoc = this.blReader.read(bl, profile?.blForms);
     const blForm = BlForms.carrier(bl, profile?.blForms);
     // Read by OCR: no page of the BL has a text layer.
@@ -832,7 +1042,12 @@ export class SiBlComparerService {
     } : { name: " SI", isSi: true, unclaimed: this.unclaimedContinuation(siDoc!, siContinuation), field: field => {
       // A party box ending in "*" carries on in the description ("*TAX ID:… EMAIL:…").
       const value = this.siReader.field(siDoc!, field);
-      return value && field.kind === "text" ? ContinuationService.extend(value, marker => ContinuationService.siLines(siContinuation, marker)) : value;
+      // Without such lines in the description, lines with the same stars elsewhere (under REMARKS) continue it.
+      return value && field.kind === "text" ? ContinuationService.extend(value, marker => {
+        const lines = ContinuationService.siLines(siContinuation, marker);
+        return lines.length ? lines : ContinuationService.siSegmentBlocks(siDoc!.segments)
+          .filter(block => block.marker === marker).flatMap(block => block.lines);
+      }) : value;
     } };
     const method = (id: string): CheckMethod => profile?.methods?.[id] ?? "auto";
     const phrases = this.checkPhrases(profile?.requiredPhrases ?? [], blDoc);
@@ -846,21 +1061,29 @@ export class SiBlComparerService {
       this.blField(blDoc, SI_BL_FIELDS.find(field => field.id === id)!)?.run.spans.forEach(span => accountedItems.add(span.item));
     }
     // A line holding any part another check used ("NET WEIGHT : 201,600.00 KGS" holds the net value).
+    // A bare section title the carrier prints over the marks ("SHIPPING MARKS:", "MARKS & NOS.") is not goods,
+    // nor the carrier's container summary over the goods (ONE: "10X20' GP CONTAINERS :-").
     const accounted = (segment: Segment) => ContinuationService.isContinuation(segment.text) ||
+      /^\s*(?:SHIPPING\s+)?MARKS?(?:\s*(?:&|AND)\s*(?:NOS?|NUMBERS?)\.?)?\s*:?\s*$/i.test(segment.text) ||
+      CONTAINER_SUMMARY.test(segment.text) ||
       segment.run.spans.some(span => accountedItems.has(span.item));
     const goods = refDoc ? [this.checkGoodsBetweenBls(refDoc, blDoc)] :
       this.checkGoods(goodsSections, blDoc, id => method(id) === "exact", accounted);
     const checks = [
       ...SI_BL_FIELDS.flatMap(field => this.checkField(field, ref, blDoc, method(field.id))),
       ...this.checkOnboardNotation(ref, blDoc),
+      ...(siDoc ? this.checkFreeTime(si, bl) : []),
+      ...(siDoc && profile?.weightWording ? this.checkWeightWording(si, blDoc, this.referenceTotals(ref, si).tonnes) : []),
       ...goods,
+      ...(refDoc ? [] : this.checkMarksLabel(goodsSections, blDoc)),
       ...this.checkBlankFields(blDoc),
-      ...this.checkBlConsistency(blDoc, this.referenceTotals(ref)),
+      ...this.checkBlConsistency(blDoc, this.referenceTotals(ref, si)),
       ...phrases.checks,
       ...checklist.checks,
       ...this.checkForbidden(profile?.forbiddenPhrases ?? [], blDoc),
       ...this.checkSpelling(blDoc, si.map(page => page.text).join("\n"), new Set(phrases.items), profile?.spellingWords ?? []),
       ...this.checkEmails(blDoc, si.map(page => page.text).join("\n")),
+      ...this.checkPhoneCodes(blDoc, si.map(page => page.text).join("\n")),
       ...(siDoc ? this.checkHeadingRules(profile?.headingRules ?? [], siDoc, blDoc) : []),
     ].filter((check, _, all) => !check.id.startsWith("spelling-") || !SiBlComparerService.shownElsewhere(check.actual, all))
       .map(check => blForm.known ? check : SiBlComparerService.unknownFormCheck(check, scanned))

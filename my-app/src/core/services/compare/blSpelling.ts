@@ -80,6 +80,24 @@ export class BlSpelling {
   }
 
   /**
+   * The SI's misspellings the BL put right: each pair of words that differ, the SI's one keystroke from a
+   * known word (5 letters or more) and the BL's being that word (SI "(SHENGHAI)", BL "(SHANGHAI)", ONE YY.221).
+   * Null when the texts differ in anything else.
+   */
+  static corrected(siText: string, blText: string, added: string[] = []): { si: string; bl: string }[] | null {
+    const known = new Set([...SHIPPING_WORDS, ...PLACE_WORDS, ...ENGLISH_WORDS, ...added.map(word => word.toUpperCase())]);
+    const si = siText.replace(/[A-Z]+/gi, " ").trim();
+    const bl = blText.replace(/[A-Z]+/gi, " ").trim();
+    const siWords = BlSpelling.words(siText);
+    const blWords = BlSpelling.words(blText);
+    if (si !== bl || siWords.length !== blWords.length) return null;
+    const pairs = siWords.map((word, index) => ({ si: word, bl: blWords[index] })).filter(pair => pair.si !== pair.bl);
+    const fixes = pairs.every(pair => pair.bl.length >= 5 && known.has(pair.bl) && !known.has(pair.si) &&
+      BlSpelling.oneEditApart(pair.si, pair.bl) && !BlSpelling.sameStem(pair.si, pair.bl));
+    return pairs.length && fixes ? pairs : null;
+  }
+
+  /**
    * BL words (5 letters or more) that are not known words, yet one edit away from a known word. A word
    * the reference has too is the SI's own wording and left alone, unless it is one edit from a place
    * name: then it is reported with `inReference`. `added`: the words people added (they count as known

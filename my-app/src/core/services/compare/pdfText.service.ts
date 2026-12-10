@@ -1,14 +1,39 @@
+import type { PDFPageProxy } from "pdfjs-dist";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
+import { InkWidth } from "./inkWidth";
+import { PdfDocument } from "./pdfDocument";
 
 /** Prefer the PDF text layer; OCR only pages without usable embedded text. */
 export class PdfTextService {
   private static readonly SPARSE_TEXT_LENGTH = 120;
   private static readonly MIN_OCR_CONFIDENCE = 70;
 
+  /**
+   * Renders the page once and records where each item's ink really ends (see InkWidth), for highlights
+   * that cover the whole text. Best effort: without a canvas (tests, a failed render) widths stay as reported.
+   */
+  private static async addInkWidths(pdfPage: PDFPageProxy, items: NonNullable<OcrPageModel["textItems"]>): Promise<void> {
+    if (typeof document === "undefined") return;
+    try {
+      const viewport = pdfPage.getViewport({ scale: 2 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) return;
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      await pdfPage.render({ canvas, viewport }).promise;
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      InkWidth.measure(items.map(item => ({ x: item.x, y: item.y, width: item.width ?? 0, height: item.height ?? 0 })), image)
+        .forEach((inkWidth, index) => { if (inkWidth) items[index].inkWidth = inkWidth; });
+    } catch {
+      // Highlights then follow the reported widths.
+    }
+  }
+
   async read(file: File, fallback: (pages: number[]) => Promise<OcrPageModel[]>): Promise<OcrPageModel[]> {
-    const pdfjs = await import("pdfjs-dist");
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-    const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
+    const task = await PdfDocument.open(await file.arrayBuffer());
     try {
       const doc = await task.promise;
       const pages: OcrPageModel[] = [];
@@ -27,6 +52,7 @@ export class PdfTextService {
           height: "height" in item ? item.height / viewport.height : 0,
         }));
         if (text.length < PdfTextService.SPARSE_TEXT_LENGTH) needsOcr.push(n);
+        else await PdfTextService.addInkWidths(pdfPage, textItems);
         pages.push({ page: n, text, textItems, confidence: text ? 100 : 0 });
       }
       if (!needsOcr.length) return pages;

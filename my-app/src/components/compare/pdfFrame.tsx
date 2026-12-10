@@ -5,6 +5,7 @@ import type { BlTextNote } from "@/core/models/compare/blTextNote.model";
 import type { PdfFrameProps, PdfFrameState, PdfHighlight, PdfNoteDrag } from "@/core/models/compare/pdfViewer.model";
 import type { SiBlStatus } from "@/core/models/compare/siBl.model";
 import { BlTextOverlayService } from "@/core/services/compare/blTextOverlay.service";
+import { PdfDocument } from "@/core/services/compare/pdfDocument";
 import { Component, createRef } from "react";
 import { ChevronLeft, ChevronRight, Download, FileText, Maximize2, Minus, Plus, Type } from "lucide-react";
 import { Alert, Button, Chip, Select, Separator, Spinner, Toast, ToggleButton, Toolbar, Tooltip } from "@/components/ui";
@@ -93,10 +94,9 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
       notes: [], adding: false, editingId: null, pageScale: 1 });
 
     try {
-      const pdfjs = await import("pdfjs-dist");
+      const data = await file.arrayBuffer();
       if (!this.mounted || id !== this.openId) return;
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-      const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
+      const task = await PdfDocument.open(data);
       this.loadingTask = task;
       const document = await task.promise;
       if (!this.mounted || id !== this.openId) return;

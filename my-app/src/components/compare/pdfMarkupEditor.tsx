@@ -7,6 +7,7 @@ import type { PageRect } from "@/core/models/compare/ocrPage.model";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, TextArea, Toast } from "@/components/ui";
 import { drawPdfMarkup, exportMarkedPdf } from "@/core/services/compare/pdfMarkup.service";
+import { PdfDocument } from "@/core/services/compare/pdfDocument";
 
 function SourcePdfPreview({ file, pageNumber, onPageCount }: {
   file: File; pageNumber: number; onPageCount: (count: number) => void;
@@ -21,11 +22,9 @@ function SourcePdfPreview({ file, pageNumber, onPageCount }: {
     let disposed = false;
     let task: ReturnType<typeof import("pdfjs-dist").getDocument> | undefined;
     void (async () => {
-      const pdfjs = await import("pdfjs-dist");
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
       const data = await file.arrayBuffer();
       if (disposed) return;
-      task = pdfjs.getDocument({ data });
+      task = await PdfDocument.open(data);
       const doc = await task.promise;
       if (!disposed) { setPdf(doc); onPageCount(doc.numPages); }
     })().catch((cause: unknown) => {
@@ -96,11 +95,9 @@ export function PdfMarkupEditor({ mainFile, file, results }: { mainFile: File; f
     let disposed = false;
     let task: ReturnType<typeof import("pdfjs-dist").getDocument> | undefined;
     void (async () => {
-      const pdfjs = await import("pdfjs-dist");
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
       const data = await file.arrayBuffer();
       if (disposed) return;
-      task = pdfjs.getDocument({ data });
+      task = await PdfDocument.open(data);
       const doc = await task.promise;
       if (!disposed) setPdf(doc);
     })().catch((cause: unknown) => {

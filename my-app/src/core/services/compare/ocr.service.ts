@@ -1,5 +1,6 @@
 import type { Bbox, Worker } from "tesseract.js";
 import { basePathService } from "@/core/services/client/basePath.service";
+import { PdfDocument } from "./pdfDocument";
 import { OcrImage } from "./ocrImage";
 import { OcrNoise } from "./ocrNoise";
 import type {
@@ -43,15 +44,7 @@ export class OcrService {
 
     if (!worker) throw new Error("OCR engine is not open");
 
-    // pdf.js touches browser globals on import, so load it lazily.
-    const pdfjs = await import("pdfjs-dist");
-
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-      "pdfjs-dist/build/pdf.worker.min.mjs",
-      import.meta.url,
-    ).toString();
-
-    const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
+    const task = await PdfDocument.open(await file.arrayBuffer());
     const pages: OcrPageModel[] = [];
 
     try {
@@ -70,6 +63,11 @@ export class OcrService {
           if (context) {
             const image = context.getImageData(0, 0, canvas.width, canvas.height);
             if (OcrImage.inkOnly(image.data)) context.putImageData(image, 0, 0);
+            // The carrier's terms and conditions: nothing on it is compared, and it is most of the OCR time.
+            if (OcrImage.termsPage(image.data, canvas.width, canvas.height)) {
+              pages.push({ page: n, text: "", confidence: 0, lines: [] });
+              continue;
+            }
           }
 
           onProgress({

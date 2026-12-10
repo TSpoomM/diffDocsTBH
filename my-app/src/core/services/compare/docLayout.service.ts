@@ -24,7 +24,7 @@ export class DocLayoutService {
     return {
       x: Math.max(0, Math.min(1, item.x)),
       y: Math.max(0, Math.min(1, item.y)),
-      width: Math.max(0.005, Math.min(1 - item.x, item.width)),
+      width: Math.max(0.005, Math.min(1 - item.x, item.inkWidth ?? item.width)),
       height: Math.max(0.006, Math.min(0.08, item.height)),
     };
   }
@@ -32,15 +32,23 @@ export class DocLayoutService {
   static items(page: OcrPageModel): LayoutItem[] {
     return (page.textItems ?? []).filter(item => item.text.trim()).map(item => ({
       text: item.text.trim(), fontName: item.fontName, page: page.page, x: item.x, y: item.y,
-      width: item.width || item.text.length * 0.007, height: item.height || 0.012,
+      width: item.width || item.text.length * 0.007, height: item.height || 0.012, inkWidth: item.inkWidth,
     }));
   }
 
   /** Joins items with single spaces and remembers where each one sits in the text. */
+  /**
+   * Items joined with a space, except a word the PDF wrote as two items printed touching on one line
+   * (ONE's "PREPA" + "ID" where a table rule crosses "PREPAID"): that stays one word.
+   */
   static run(items: LayoutItem[]): TextRun {
     let text = "";
-    const spans = items.map(item => {
-      if (text) text += " ";
+    const touching = (a: LayoutItem, b: LayoutItem) => a.page === b.page && a.fontName !== undefined && a.fontName === b.fontName &&
+      Math.abs((a.y + a.height / 2) - (b.y + b.height / 2)) < Math.min(a.height, b.height) * 0.3 &&
+      /\w$/.test(a.text) && /^\w/.test(b.text) &&
+      Math.abs(b.x - (a.x + a.width)) < (a.width / Math.max(1, a.text.length)) * 0.05;
+    const spans = items.map((item, index) => {
+      if (text && !touching(items[index - 1], item)) text += " ";
       const start = text.length;
       text += item.text;
       return { item, start, end: text.length };

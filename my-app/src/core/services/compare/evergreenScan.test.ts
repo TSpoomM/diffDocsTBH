@@ -48,7 +48,7 @@ describe("scanned Evergreen OBL", () => {
     expect(Object.fromEntries(Object.entries(result).map(([id, check]) => [id, check.status]))).toEqual({
       shipper: "review", consignee: "review", notify: "review", // HATYAT, Al18, HAQOHUA: OCR misreads
       receipt: "matched", vessel: "matched", loading: "matched", discharge: "matched", delivery: "matched",
-      gross: "matched", packages: "matched", onboardNotation: "matched", marks: "matched",
+      gross: "matched", packages: "matched", onboardNotation: "matched", marks: "matched", measurement: "matched",
       description: "matched", // the "*" e-mail lines belong to the party boxes, where "@" read as a letter is an OCR slip
       "phrase-0": "matched",
       // Every check runs for a customer too (the profile only adds rules), and these pass on the scan.

@@ -27,6 +27,9 @@ export class BlFieldExtractorService {
    */
   private static isAliasHeading(text: string): boolean {
     if (/:\s*$/.test(text) || BL_NOT_HEADINGS.some(pattern => pattern.test(text.trim()))) return false;
+    // A line closing a bracket it never opened ends a wrapped sentence, not a box title (MAERSK's
+    // "Applicable free time 21 days Combined (Detention & Demurrage) at⏎place of delivery)").
+    if ((text.match(/\)/g) ?? []).length > (text.match(/\(/g) ?? []).length) return false;
     const value = DocLayoutService.normalize(text);
     return BlFieldExtractorService.ALIASES.some(alias => {
       const key = DocLayoutService.normalize(alias);
@@ -380,7 +383,7 @@ export class BlFieldExtractorService {
   }
 
   /** "SHIPPED ON BOARD BY <vessel> AT <port>", possibly wrapped over lines: the two parts with their positions (no port when the BL leaves it out). */
-  shippedOnBoard(doc: BlDocument): { vessel: BlFieldValue; port: BlFieldValue | null } | null {
+  shippedOnBoard(doc: BlDocument): { vessel: BlFieldValue; port: BlFieldValue | null; dated: boolean } | null {
     // A single line can stop mid-notation ("... BY EVER OATH" with the rest below): prefer the run that
     // reaches "AT <port>", and take one without a port ("... 29-11-2026 BY TS KEELUNG V.2606E") only if none does.
     const runs = BlFieldExtractorService.searchRuns(doc);
@@ -402,7 +405,8 @@ export class BlFieldExtractorService {
         const located = DocLayoutService.locate(run, start, start + length);
         return { run: DocLayoutService.slice(run, start, start + length), page: located[0]?.page ?? 1, located };
       };
-      return { vessel: part(vesselStart, match[1].length), port: part(portStart, match[2].length) };
+      // The pattern needs "ON <date>".
+      return { vessel: part(vesselStart, match[1].length), port: part(portStart, match[2].length), dated: true };
     }
     if (portFirst) {
       const { run } = portFirst;
@@ -413,7 +417,7 @@ export class BlFieldExtractorService {
         const located = DocLayoutService.locate(run, start, start + length);
         return { run: DocLayoutService.slice(run, start, start + length), page: located[0]?.page ?? 1, located };
       };
-      return { vessel: part(vesselStart, match[2].length), port: part(portStart, match[1].length) };
+      return { vessel: part(vesselStart, match[2].length), port: part(portStart, match[1].length), dated: BlFieldExtractorService.dated(match[0]) };
     }
     if (best) {
       const { run } = best;
@@ -425,22 +429,50 @@ export class BlFieldExtractorService {
         const located = DocLayoutService.locate(run, start, start + length);
         return { run: DocLayoutService.slice(run, start, start + length), page: located[0]?.page ?? 1, located };
       };
-      return { vessel: part(vesselStart, match[1].length), port: match[2] ? part(portStart, match[2].length) : null };
+      return { vessel: part(vesselStart, match[1].length), port: match[2] ? part(portStart, match[2].length) : null,
+        dated: BlFieldExtractorService.dated(match[0]) };
     }
     return null;
+  }
+
+  /**
+   * A form box titled "Shipped On Board" holding the on-board date, as KMTC prints it ("Shipped On Board" /
+   * "Date Oct.10,2026 PENANG, MALAYSIA" / "ZHONG GU YING KOU 2607N") instead of a "SHIPPED ON BOARD BY …" line.
+   * Null when there is no such title, or nothing dated in the box below it.
+   */
+  onBoardBox(doc: BlDocument): { text: string; located: Located[] } | null {
+    for (const title of doc.segments) {
+      if (!/^\s*SHIPPED\s+ON\s+BOAR/i.test(title.text) || /\bBY\b/i.test(title.text)) continue;
+      const inside = doc.segments.filter(segment => segment.page === title.page && segment.y >= title.y - 0.005 &&
+        segment.y <= title.y + 0.045 && segment.right > title.x - 0.2 && segment.x < title.right + 0.12);
+      const text = DocLayoutService.readingOrder(inside).map(segment => segment.text).join(" ");
+      if (BlFieldExtractorService.dated(text)) return { text, located: inside.flatMap(segment => DocLayoutService.locateAll(segment.run)) };
+    }
+    return null;
+  }
+
+  /**
+   * Whether a shipped-on-board line carries a date, a placeholder one included ("DATED XX/11/2026",
+   * "ON XX. NOV. 2026", "29-11-2026"), or the month first ("Oct.10,2026").
+   */
+  static dated(text: string): boolean {
+    return /\b(?:\d\s?\d|\d|XX)[\s\-./]*(?:[A-Z]{3}|\d{1,2}|XX)\.?[\s\-./]*\d{2,4}\b|\b\d{4}-\d{1,2}-\d{1,2}\b|\b[A-Z]{3}\.?\s?\d{1,2},\s?\d{4}\b/i.test(text);
   }
 
   /** Paragraphs inside the cargo particulars table(s), on every page. */
   goodsBlocks(doc: BlDocument): Segment[][] {
     const tops = new Map<number, number>();
+    // "DESCRIPTION OF GOODS: COMPOUND" on an attachment page is a goods line with its value, not the table's title.
+    const goodsLine = (segment: Segment) => BL_GOODS_HEADINGS.some(alias => DocLayoutService.startsWithAlias(segment.text, alias)) &&
+      /:\s*\S/.test(segment.text);
     for (const heading of doc.headings) {
-      if (BL_GOODS_HEADINGS.some(alias => DocLayoutService.startsWithAlias(heading.text, alias))) {
+      if (BL_GOODS_HEADINGS.some(alias => DocLayoutService.startsWithAlias(heading.text, alias)) && !goodsLine(heading)) {
         tops.set(heading.page, Math.min(tops.get(heading.page) ?? 1, heading.y));
       }
     }
     // On a recognised form, text inside a field box belongs to that field, not to the goods.
     const boxes = Object.values(doc.template?.boxes ?? {});
-    const content = doc.segments.filter(segment => !doc.headings.has(segment) && segment.y > (tops.get(segment.page) ?? 0) &&
+    const content = doc.segments.filter(segment => (!doc.headings.has(segment) || goodsLine(segment)) && segment.y > (tops.get(segment.page) ?? 0) &&
       !(segment.page === doc.template?.page && boxes.some(box => BlFieldExtractorService.inside(segment, box))));
     return this.layout.blocks(content);
   }

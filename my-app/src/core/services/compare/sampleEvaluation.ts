@@ -81,7 +81,7 @@ export class SampleEvaluation {
     // SHENGHAI in the notify), missing wording the checklist asks for, a cut-off e-mail in a party box.
     const kind = checkId.replace(/-\d+$/, "");
     if (GOODS.has(changeId)) return kind === "spelling" || kind === "checklist";
-    return PARTIES.has(changeId) && (kind === "spelling" || kind === "email");
+    return PARTIES.has(changeId) && (kind === "spelling" || kind === "email" || checkId === `phoneCode-${changeId}`);
   }
 
   /** The rules ticked by default for this SI: the presets and what the SI itself suggests (the STR marks). */
@@ -89,7 +89,9 @@ export class SampleEvaluation {
     const suggested = DocumentRules.fromSi(new SiHeadingAnalyzerService().analyze(structuredClone(si)));
     const extra = DocumentRules.build(suggested, DocumentRules.defaults(suggested));
     return { ...this.profile, checklist: [...this.profile.checklist ?? [], ...extra.checklist ?? []],
-      headingRules: [...this.profile.headingRules ?? [], ...extra.headingRules ?? []] };
+      headingRules: [...this.profile.headingRules ?? [], ...extra.headingRules ?? []],
+      forbiddenPhrases: [...this.profile.forbiddenPhrases ?? [], ...extra.forbiddenPhrases ?? []],
+      weightWording: this.profile.weightWording || extra.weightWording };
   }
 
   /** What changed from `draft` to `final`, read box by box as the comparer reads a BL against a BL. */

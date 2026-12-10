@@ -13,8 +13,8 @@ const compare = (bl: unknown, selected: string[], phrasesText = "") => new SiBlC
 
 describe("rules chosen per comparison", () => {
   it("ticks every general rule but TEL / FAX by default", () => {
-    expect(DocumentRules.defaults(presets)).toEqual(["shipper-exact", "parties-exact", "gross-format", "free-days", "agent"]);
-    expect(DocumentRules.build(presets, DocumentRules.defaults(presets))).toMatchObject({ forbiddenPhrases: [],
+    expect(DocumentRules.defaults(presets)).toEqual(["shipper-exact", "parties-exact", "gross-format", "ignore-case", "free-days", "agent"]);
+    expect(DocumentRules.build(presets, DocumentRules.defaults(presets))).toMatchObject({ forbiddenPhrases: [], ignoreCase: true, ignoreThousands: false,
       methods: { shipper: "exact", consignee: "exact", notify: "exact", gross: "numberExact" } });
   });
 
@@ -40,8 +40,8 @@ describe("rules chosen per comparison", () => {
     const fromSi = DocumentRules.fromSi(new SiHeadingAnalyzerService().analyze(structuredClone(si) as OcrPageModel[]));
     expect(fromSi.map(rule => rule.label)).toEqual(expect.arrayContaining(["BL ต้องมี BRANCH REF: YY.156"]));
     expect(fromSi.some(rule => rule.label.includes("REMARKS"))).toBe(false);
-    // Only the STR triangle marks (a picture on this SI) start ticked; the headings do not.
-    expect(DocumentRules.defaults(fromSi)).toEqual(["si-str-triangle"]);
+    // The STR triangle marks (a picture on this SI) and the shipper's own house style start ticked.
+    expect(DocumentRules.defaults(fromSi)).toEqual(["si-str-triangle", "si-tbh-style"]);
     const branch = fromSi.find(rule => rule.label.includes("BRANCH REF"))!;
     expect(compare(draft2, []).some(check => check.id.startsWith("heading-"))).toBe(false);
     const checks = new SiBlComparerService().compare(structuredClone(si) as OcrPageModel[], structuredClone(draft2) as OcrPageModel[],

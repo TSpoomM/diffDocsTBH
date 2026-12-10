@@ -1,6 +1,8 @@
 import type { PageRect } from "./ocrPage.model";
 
-export type LayoutItem = { text: string; page: number; x: number; y: number; width: number; height: number; fontName?: string };
+export type LayoutItem = { text: string; page: number; x: number; y: number; width: number; height: number; fontName?: string;
+  /** The width as drawn, for highlights only (see InkWidth). */
+  inkWidth?: number };
 export type TextSpan = { item: LayoutItem; start: number; end: number };
 /** Text joined from layout items, with each item's character range so matches can be mapped back to the PDF. */
 export type TextRun = { text: string; spans: TextSpan[] };

@@ -13,6 +13,7 @@ import type { BlFormModel } from "@/core/models/compare/blForm.model";
 import type { SpellingWord } from "@/core/models/compare/spellingWord.model";
 import { blFormApiService } from "@/core/services/client/blForm-api.service";
 import { misreadReportApiService } from "@/core/services/client/misreadReport-api.service";
+import { sampleApiService } from "@/core/services/client/sample-api.service";
 import { spellingWordApiService } from "@/core/services/client/spellingWord-api.service";
 import { BlSpelling } from "@/core/services/compare/blSpelling";
 import { CompareService, type SiBlPages } from "@/core/services/compare/compare.service";
@@ -64,7 +65,32 @@ class ComparePage extends Component<object, ComparePageState> {
     // Without the taught forms the reader still knows the carriers it was built for.
     blFormApiService.list().then(blForms => this.setState({ blForms }, this.refresh)).catch(error =>
       Toast.warning("โหลดฟอร์มสายเรือที่สอนไว้ไม่ได้", { description: error instanceof Error ? error.message : undefined }));
+    void this.openSample();
   }
+
+  /**
+   * Opened from the samples page ("/compare?main=<path>&other=<path>"): the two sample PDFs are fetched
+   * from this machine, set as if dropped, and compared at once.
+   */
+  private openSample = async () => {
+    const params = new URLSearchParams(window.location.search);
+    const main = params.get("main");
+    const other = params.get("other");
+    if (!main || !other) return;
+    const named = (path: string) => ({ path, fileName: path.split("/").at(-1) ?? path });
+    this.setState({ isBusy: true, status: "กำลังโหลดไฟล์ตัวอย่าง…" });
+    try {
+      const [mainFile, otherFile] = await Promise.all([sampleApiService.file(named(main)), sampleApiService.file(named(other))]);
+      this.pages = null;
+      // The SI's own rules (the STR marks) are suggested before the checks run, as when files are dropped.
+      await this.scanSi(mainFile);
+      this.setState({ mainFile, otherFile, isBusy: false, status: "", siBlResult: null, comparedNames: { main: "", other: "" } },
+        () => void this.run());
+    } catch (error) {
+      Toast.error(error, "โหลดไฟล์ตัวอย่างไม่สำเร็จ");
+      this.setState({ isBusy: false, status: "" });
+    }
+  };
 
   /** A form taught from the results: used at once on the BL being checked. */
   private formTaught = (form: BlFormModel) => {

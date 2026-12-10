@@ -63,6 +63,30 @@ export class ContinuationService {
   }
 
   /**
+   * Continuation lines the SI prints outside the goods table, under REMARKS (ONE: both parties end "…**"
+   * and "**Buyer's tax no. …", "**Buyer's e-mail …" follow REMARKS, one line each): every line starting with
+   * stars, with the unmarked lines right under it in the same column.
+   */
+  static siSegmentBlocks(segments: Segment[]): { marker: string; lines: TextRun[] }[] {
+    const blocks: { marker: string; lines: TextRun[] }[] = [];
+    let open: { marker: string; lines: TextRun[]; last: Segment } | null = null;
+    for (const segment of [...segments].sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x)) {
+      const marker = ContinuationService.leading(segment.text);
+      if (marker && !ContinuationService.TAG.test(marker)) {
+        open = { marker, lines: [segment.run], last: segment };
+        blocks.push(open);
+      } else if (open && segment.page === open.last.page && Math.abs(segment.x - open.last.x) < 0.005 &&
+        segment.y - open.last.bottom < 0.01 && !ContinuationService.marker(segment.text)) {
+        open.lines.push(segment.run);
+        open.last = segment;
+      } else if (open && segment.page === open.last.page && segment.y > open.last.bottom + 0.002) {
+        open = null;
+      }
+    }
+    return blocks.map(({ marker, lines }) => ({ marker, lines }));
+  }
+
+  /**
    * The SI lines continuing a box marked `marker`: the blocks with the same stars, or the only block
    * there is (an SI marks both parties "*" and continues once for both).
    */
@@ -95,14 +119,16 @@ export class ContinuationService {
    * A continuation printed in another box instead of the goods area: OOCL ends the notify box "SHIBEI **"
    * and goes on in the ALSO NOTIFY box ("**DISTRICT, QINGDAO…", then TEL, FAX, EMAIL lines). From the
    * line starting with exactly `marker`, the lines after it in its paragraph, up to one starting another marker
-   * ("*FAX : …" continuing the shipper sits just above in the same box). `own` are the box's own lines.
+   * ("*FAX : …" continuing the shipper sits just above in the same box) or the next box's title (`headings`:
+   * OOCL draft 1 prints "LOADING PIER/TERMINAL" right under the e-mail line). `own` are the box's own lines.
    */
-  static boxLines(blocks: Segment[][], marker: string, own: Set<Segment>): Segment[] {
+  static boxLines(blocks: Segment[][], marker: string, own: Set<Segment>, headings: Set<Segment> = new Set()): Segment[] {
     if (ContinuationService.TAG.test(marker)) return [];
     for (const block of blocks) {
       const start = block.findIndex(segment => !own.has(segment) && ContinuationService.leading(segment.text) === marker);
       if (start < 0) continue;
-      const end = block.findIndex((segment, index) => index > start && ContinuationService.leading(segment.text) !== null);
+      const end = block.findIndex((segment, index) => index > start &&
+        (ContinuationService.leading(segment.text) !== null || headings.has(segment)));
       return block.slice(start, end < 0 ? block.length : end);
     }
     return [];

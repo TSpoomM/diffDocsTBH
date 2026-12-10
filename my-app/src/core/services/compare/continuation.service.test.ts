@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ContinuationService } from "./continuation.service";
+import { DocLayoutService } from "./docLayout.service";
 
 describe("ContinuationService", () => {
   it("reads the stars a box ends with", () => {
@@ -28,5 +29,23 @@ describe("ContinuationService", () => {
     const numbered = ContinuationService.siBlocks([{ id: "description", label: "", page: 1, left: 0, run: line(""),
       lines: [line("* EMAIL:A@B.COM"), line("** EMAIL:C@D.COM")] }]);
     expect(ContinuationService.siLines(numbered, "**").map(run => run.text)).toEqual(["** EMAIL:C@D.COM"]);
+  });
+
+  it("stops a continuation in another box at the next box's title", () => {
+    const at = (text: string, y: number) => DocLayoutService.segment([{ text, page: 1, x: 0.56, y, width: text.length * 0.007, height: 0.01, fontName: "f1" }]);
+    const title = at("LOADING PIER/TERMINAL", 0.5);
+    const block = [at("**DISTRICT, SAMPLETOWN", 0.44), at("EMAIL : A@EXAMPLE.COM", 0.47), title, at("SAMPLE PORT", 0.515)];
+    expect(ContinuationService.boxLines([block], "**", new Set(), new Set([title])).map(line => line.text))
+      .toEqual(["**DISTRICT, SAMPLETOWN", "EMAIL : A@EXAMPLE.COM"]);
+  });
+
+  it("finds continuation lines printed under REMARKS, one starred line each, with an unstarred line under one", () => {
+    const at = (text: string, x: number, y: number) => DocLayoutService.segment([{ text, page: 1, x, y, width: text.length * 0.007, height: 0.01, fontName: "f1" }]);
+    const blocks = ContinuationService.siSegmentBlocks([
+      at("REMARKS :", 0.05, 0.6), at("**Buyer’s tax no. - 12345", 0.14, 0.6), at("**Buyer’s e-mail used with customs -", 0.14, 0.614),
+      at("buyer@example.com", 0.14, 0.628), at("FOR SHIPPER'S USE ONLY", 0.05, 0.66),
+    ]);
+    expect(blocks.map(block => [block.marker, block.lines.map(line => line.text)])).toEqual([
+      ["**", ["**Buyer’s tax no. - 12345"]], ["**", ["**Buyer’s e-mail used with customs -", "buyer@example.com"]]]);
   });
 });

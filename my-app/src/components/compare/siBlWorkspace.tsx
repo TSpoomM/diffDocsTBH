@@ -2,7 +2,7 @@
 
 import { ListBox } from "@heroui/react";
 import { Component, type Key, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, CircleCheck, CircleHelp, CircleX, Download, Flag, ListChecks, RotateCcw, ScanSearch, X, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, CircleCheck, CircleHelp, CircleX, Copy, Download, Flag, ListChecks, RotateCcw, ScanSearch, X, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { PdfSide } from "@/core/models/compare/pdfViewer.model";
 import type { SiBlCheck, SiBlDiffPart, SiBlResult, SiBlStatus } from "@/core/models/compare/siBl.model";
 import { PdfFrame } from "@/components/compare/pdfFrame";
@@ -32,7 +32,9 @@ type SiBlWorkspaceProps = {
   onReportMisread?: (check: SiBlCheck) => void;
 };
 
-type SiBlWorkspaceState = { filter: Filter; query: string; activeCheckId: string | null; activeSource: PdfSide | null; readingOpen: boolean; rulesOpen: boolean; listWidth: number };
+type SiBlWorkspaceState = { filter: Filter; query: string; activeCheckId: string | null; activeSource: PdfSide | null; readingOpen: boolean; rulesOpen: boolean; listWidth: number;
+  /** The check just copied, for a moment's "คัดลอกแล้ว". */
+  copiedId: string | null };
 
 export const STATUS_TEXT: Record<SiBlStatus, string> = {
   conflict: "ไม่ตรงกัน", missing: "ไม่พบใน BL", review: "ให้คนตรวจ", matched: "ตรงกัน",
@@ -77,7 +79,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     super(props);
     const counts = this.summary.count(props.result);
     const filter: Filter = counts.conflict + counts.missing ? "issues" : counts.review ? "review" : "all";
-    this.state = { filter, query: "", activeCheckId: null, activeSource: null, readingOpen: false, rulesOpen: false, listWidth: LIST_WIDTH.initial };
+    this.state = { filter, query: "", activeCheckId: null, activeSource: null, readingOpen: false, rulesOpen: false, listWidth: LIST_WIDTH.initial, copiedId: null };
   }
 
   componentDidMount() {
@@ -166,6 +168,37 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     return this.props.result.referenceKind === "BL" ? "BL ต้นฉบับ" : "SI";
   }
 
+  /**
+   * The open card's heading and values can be selected and copied: the list item would otherwise take the
+   * press (and prevent text selection) to select the card, which is already selected.
+   */
+  private static readonly SELECTABLE = {
+    onPointerDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+    onMouseDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+    onClick: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  };
+
+  private copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** The check as text: its heading, what each side says and the note, ready to paste in a message. */
+  private copy = async (check: SiBlCheck) => {
+    const ref = check.expectedFrom ? "ควรมี" : this.referenceName;
+    const lines = [check.label, STATUS_TEXT[check.status],
+      ...(check.expected ? [`${ref}: ${check.expected}`] : []), `BL: ${check.actual || "-"}`, ...(check.note ? [check.note] : [])];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      this.setState({ copiedId: check.id });
+      if (this.copyTimer) clearTimeout(this.copyTimer);
+      this.copyTimer = setTimeout(() => this.setState({ copiedId: null }), 1500);
+    } catch {
+      // No clipboard (an insecure page): the text can still be selected on the card.
+    }
+  };
+
+  componentWillUnmount() {
+    if (this.copyTimer) clearTimeout(this.copyTimer);
+  }
+
   /** One side's value, with the words only that side has marked. */
   private renderValue(check: SiBlCheck, side: "si" | "bl") {
     const own: SiBlDiffPart["kind"] = side === "si" ? "missing" : "extra";
@@ -207,14 +240,15 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
         <p className="flex items-center gap-2 text-sm font-medium text-foreground">
           {/* The check's colour on both PDFs. */}
           <span aria-hidden="true" style={{ backgroundColor: SiBlHighlightService.colorOf(color) }} className="size-2 shrink-0 rounded-full" />
-          <span className="min-w-0">{check.label}</span>
+          <span className={`min-w-0 ${selected ? "cursor-text select-text" : ""}`} {...(selected ? SiBlWorkspace.SELECTABLE : {})}>{check.label}</span>
         </p>
         {sides.map(({ side, tag, page, tint }) => <div key={side} className={`grid gap-0.5 rounded-md px-2.5 py-1.5 ring-1 ${tint}`}>
           <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">{tag}{page ? ` · หน้า ${page}` : ""}</span>
-          <span className={`break-words text-[0.8125rem] leading-5 text-foreground ${selected ? "" : "line-clamp-3"}`}>{this.renderValue(check, side)}</span>
+          <span className={`break-words text-[0.8125rem] leading-5 text-foreground ${selected ? "cursor-text select-text" : "line-clamp-3"}`}
+            {...(selected ? SiBlWorkspace.SELECTABLE : {})}>{this.renderValue(check, side)}</span>
         </div>)}
         {selected && check.expectedFrom && <p className="text-xs text-muted">“ควรมี” มาจาก{check.expectedFrom} ไม่ได้อยู่ใน {ref} ตามนี้</p>}
-        {selected && check.note && <p className="text-xs leading-relaxed text-muted">{check.note}</p>}
+        {selected && check.note && <p className="cursor-text select-text text-xs leading-relaxed text-muted" {...SiBlWorkspace.SELECTABLE}>{check.note}</p>}
       </div>
     </ListBox.Item>;
   }
@@ -277,13 +311,20 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
         </ListBox>}
       </div>
       <div className="grid gap-2 border-t border-separator px-3 py-2">
-        {active && (active.manual || onReportMisread) && <div className="flex flex-wrap items-center justify-between gap-2">
+        {active && <div className="flex flex-wrap items-center justify-between gap-2">
           {active.manual ? <Checkbox isSelected={Boolean(active.reviewed)} onChange={() => onToggleReviewed(active.id)}>
             หัวข้อ {index + 1} ตรวจแล้ว
           </Checkbox> : <span />}
-          {onReportMisread && <Button size="sm" variant="ghost" className="text-muted" onPress={() => onReportMisread(active)}>
-            <Flag size={14} aria-hidden="true" />ระบบอ่านผิด
-          </Button>}
+          <span className="flex gap-1">
+            <Button size="sm" variant="ghost" className="text-muted" onPress={() => void this.copy(active)}
+              aria-label={`คัดลอกหัวข้อ ${index + 1}: ${active.label}`}>
+              {this.state.copiedId === active.id ? <><Check size={14} aria-hidden="true" />คัดลอกแล้ว</> :
+                <><Copy size={14} aria-hidden="true" />คัดลอก</>}
+            </Button>
+            {onReportMisread && <Button size="sm" variant="ghost" className="text-muted" onPress={() => onReportMisread(active)}>
+              <Flag size={14} aria-hidden="true" />ระบบอ่านผิด
+            </Button>}
+          </span>
         </div>}
         <div className="flex items-center gap-1">
           <span className="mr-auto text-sm text-muted tabular-nums" aria-live="polite">

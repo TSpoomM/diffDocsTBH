@@ -54,6 +54,15 @@ describe("typos in wording the SI cannot confirm", () => {
     for (const bad of ["TEL", "FREE DAYS", "STR20", "", 5, null]) expect(() => BlSpelling.parseWord(bad)).toThrow("ภาษาอังกฤษ");
   });
 
+  it("tells an SI misspelling the BL put right from any other difference", () => {
+    expect(BlSpelling.corrected("(SHENGHAI)", "(SHANGHAI)")).toEqual([{ si: "SHENGHAI", bl: "SHANGHAI" }]);
+    expect(BlSpelling.corrected("PALET", "PALLET")).toEqual([{ si: "PALET", bl: "PALLET" }]);
+    // The BL changed punctuation too, wrote another word, or "fixed" a correct word: not a correction.
+    expect(BlSpelling.corrected("(SHENGHAI)", "SHANGHAI")).toBeNull();
+    expect(BlSpelling.corrected("SHENGHAI", "QINGDAO")).toBeNull();
+    expect(BlSpelling.corrected("PALLET", "PALLETS")).toBeNull();
+  });
+
   it("finds nothing on the other drafts, the issued scan, or another carrier's BL", () => {
     for (const bl of [draft1, draft2, obl]) expect(spelling(si, bl)).toEqual([]);
     for (const bl of [oneDraft, oneConfirmed]) expect(spelling(siXn214, bl)).toEqual([]);

@@ -19,8 +19,50 @@ describe("exact text: every character, but not where lines break", () => {
   it("takes CO.,LTD. and CO., LTD. as the same suffix, but not CO.,LTD without its dot", () => {
     expect(ExactTextService.equal(box("SAMPLE CO.,LTD. 1 ROAD"), box("SAMPLE CO., LTD. 1 ROAD"))).toBe(true);
     expect(ExactTextService.equal(box("SAMPLE CO., LTD. 1 ROAD"), box("SAMPLE CO.,LTD. 1 ROAD"))).toBe(true);
-    expect(ExactTextService.compare(box("SAMPLE CO.,LTD. 1 ROAD"), box("SAMPLE CO., LTD 1 ROAD")).status).toBe("conflict");
+    const dotless = ExactTextService.compare(box("SAMPLE CO.,LTD. 1 ROAD"), box("SAMPLE CO., LTD 1 ROAD"));
+    expect(dotless.status).toBe("conflict");
+    // The BL's whole suffix is shown, not "LTD" alone (which read as if "CO.," were missing).
+    expect(dotless.parts).toEqual([{ kind: "same", text: "SAMPLE" }, { kind: "missing", text: "CO.,LTD." },
+      { kind: "extra", text: "CO., LTD" }, { kind: "same", text: "1 ROAD" }]);
     expect(ExactTextService.equal(box("SAMPLE CO.,LTD. 1 ROAD"), box("SAMPLE CO .,LTD. 1 ROAD"))).toBe(false);
+  });
+
+  it("takes capitals and small letters as the same only when asked, and still counts punctuation then", () => {
+    expect(ExactTextService.equal(box("TO ORDER"), box("To Order"))).toBe(false);
+    expect(ExactTextService.equal(box("TO ORDER"), box("To Order"), { ignoreCase: true })).toBe(true);
+    const comma = ExactTextService.compare(box("SAMPLE ROAD, TOWN"), box("Sample Road TOWN"), { ignoreCase: true });
+    expect(comma.status).toBe("conflict");
+    // The words are shown as printed.
+    expect(comma.parts.filter(part => part.kind !== "same")).toEqual([{ kind: "missing", text: "ROAD," }, { kind: "extra", text: "Road" }]);
+  });
+
+  it("lets a space beside - , : / come or go only when asked, never one between words, and takes curly quotes as straight", () => {
+    const si = box("SAMPLE STATE -100200,LAND CODE: 4005 2 ROAD");
+    const bl = box("SAMPLE STATE- 100200, LAND CODE:4005 2 ROAD");
+    expect(ExactTextService.equal(si, bl)).toBe(false);
+    expect(ExactTextService.equal(si, bl, { ignorePunctuationSpace: true })).toBe(true);
+    expect(ExactTextService.equal(box("2 ROAD"), box("2ROAD"), { ignorePunctuationSpace: true })).toBe(false);
+    expect(ExactTextService.equal(box("BUYER’S TAX NO"), box("BUYER'S TAX NO"))).toBe(true);
+  });
+
+  it("ignores a line that is one stray mark, and shows text added at a line's end on the word it was added to", () => {
+    expect(ExactTextService.equal(box("TO ORDER"), box("TO ORDER", "."))).toBe(true);
+    const added = ExactTextService.compare(box("SAMPLE BUYER", "A@EXAMPLE-MAIL", "B@EXAMPLE-MAIL.COM"),
+      box("SAMPLE BUYER", "A@EXAMPLE-MAIL.COM", "B@EXAMPLE-MAIL.COM"));
+    expect(added.parts.filter(part => part.kind !== "same")).toEqual([{ kind: "missing", text: "A@EXAMPLE-MAIL" }, { kind: "extra", text: "A@EXAMPLE-MAIL.COM" }]);
+  });
+
+  it("marks only the words that differ in a shortened address, not the accepted CO., LTD. or a word's comma", () => {
+    const result = ExactTextService.compare(
+      box("SAMPLE WIDGET CO.,LTD. ADD: 9 / F, EAST WING, NO.12 MAIN ROAD WEST DISTRICT, SAMPLETOWN, CN"),
+      box("SAMPLE WIDGET CO., LTD. 12, MAIN ROAD", "SAMPLETOWN 100000 CHINA"));
+    expect(result.status).toBe("conflict");
+    expect(result.parts.filter(part => part.kind !== "same")).toEqual([
+      { kind: "missing", text: "ADD: 9 / F, EAST WING, NO.12" }, { kind: "extra", text: "12," },
+      { kind: "missing", text: "WEST DISTRICT, SAMPLETOWN," }, { kind: "extra", text: "SAMPLETOWN" },
+      { kind: "missing", text: "CN" }, { kind: "extra", text: "100000 CHINA" },
+    ]);
+    expect(result.parts[0]).toEqual({ kind: "same", text: "SAMPLE WIDGET CO.,LTD." });
   });
 
   it("names each word written differently, paired with how the BL wrote it (YY.156 draft 1 shipper)", () => {
@@ -53,5 +95,15 @@ describe("exact text: every character, but not where lines break", () => {
     ]);
     expect(ExactTextService.equal(box("TECK BEEHANG"), touching)).toBe(true);
     expect(ExactTextService.equal(box("TECK BEE HANG"), touching)).toBe(false);
+    // The run's own text keeps a word split into two touching items whole (a table rule across "PREPAID").
+    expect(touching.text).toBe("TECK BEEHANG");
+  });
+
+  it("marks the changed words whole, not letters borrowed from the words around them", () => {
+    const result = ExactTextService.compare(box("ACME TRADING LIMITED 12 HARBOUR STREET, KOWLOON"), box("ACME TRADING LTD 12 HARBOR ST., KOWLOON"));
+    expect(result.status).toBe("conflict");
+    expect(result.missing).toEqual(["LIMITED", "HARBOUR STREET,"]);
+    expect(result.extra).toEqual(["LTD", "HARBOR ST.,"]);
+    expect(result.parts.filter(part => part.kind === "same").map(part => part.text)).toEqual(["ACME TRADING", "12", "KOWLOON"]);
   });
 });

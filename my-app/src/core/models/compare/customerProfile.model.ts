@@ -75,6 +75,17 @@ export type CompareProfile = Pick<CustomerProfile, "requiredPhrases"> & Partial<
   spellingWords?: string[];
   /** BL forms people taught (see BlForms). */
   blForms?: TaughtBlForm[];
+  /**
+   * The goods state the net weight in full words ("NETT WEIGHT : 201,600.00 KGS"), not "N.W.", and carry no
+   * "G.W." line, unless the SI itself writes them so (Teck Bee Hang's reviewers correct both on every carrier).
+   */
+  weightWording?: boolean;
+  /** Text checked "exact" takes capitals and small letters as the same ("To Order" = "TO ORDER"). */
+  ignoreCase?: boolean;
+  /** Text checked "exact" lets a space beside - , : / come or go ("BANGKOK -10110,THAILAND" = "BANGKOK- 10110, THAILAND"). */
+  ignorePunctuationSpace?: boolean;
+  /** Figures checked "numberExact" may leave out the thousands comma ("203360.000" = "203,360.000"). */
+  ignoreThousands?: boolean;
 };
 
 /** One heading found in a sample SI, what was under it, and the check it leads to (if any). */

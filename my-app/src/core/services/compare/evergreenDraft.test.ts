@@ -22,7 +22,7 @@ describe("SI YY.156 against Evergreen draft 1 (text layer)", () => {
       freight: "matched", onboard: "review", originals: "matched", packages: "matched", gross: "matched",
       // The SI states NETT and asks for an "ON BOARD" date: the BL must print both, customer rules or not.
       net: "missing", onboardNotation: "missing",
-      marks: "matched", description: "matched",
+      marks: "matched", measurement: "matched", description: "matched",
       vesselConsistency: "matched", containerNumbers: "matched", containerTotals: "matched",
     });
   });

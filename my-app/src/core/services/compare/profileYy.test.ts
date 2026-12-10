@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
+import type { CompareProfile } from "@/core/models/compare/customerProfile.model";
 import type { SiBlStatus } from "@/core/models/compare/siBl.model";
 import { CustomerProfileRules } from "./customerProfile.rules";
 import { SiBlComparerService } from "./siBlComparer.service";
@@ -132,7 +133,7 @@ describe("YY check list on YY.156", () => {
 });
 
 describe("check methods chosen per heading (YY)", () => {
-  const withProfile = (bl: unknown, change: Partial<typeof profile>) => new SiBlComparerService().compare(
+  const withProfile = (bl: unknown, change: Partial<typeof profile> & Pick<CompareProfile, "ignoreThousands">) => new SiBlComparerService().compare(
     structuredClone(si) as OcrPageModel[], structuredClone(bl) as OcrPageModel[], { ...profile, ...change }).checks;
   const editItem = (json: unknown, from: string, to: string) => {
     const copy = structuredClone(json) as OcrPageModel[];
@@ -155,6 +156,14 @@ describe("check methods chosen per heading (YY)", () => {
     const changed = gross(editItem(draft2, "203,360.000", "203360.000"));
     expect(changed?.status).toBe("conflict");
     expect(changed?.note).toContain("รูปแบบ");
+    // Zeros at the end of the decimals are the same figure (reviewers accept 111,360.00 for 111,360.000).
+    expect(gross(editItem(draft2, "203,360.000", "203,360.00"))?.status).toBe("matched");
+    expect(gross(editItem(draft2, "203,360.000", "203,360"))?.status).toBe("matched");
+    // With the thousands-comma rule ticked the comma may be left out, but other figures still count.
+    expect(withProfile(editItem(draft2, "203,360.000", "203360.000"), { ignoreThousands: true }).find(check => check.id === "gross")?.status)
+      .toBe("matched");
+    expect(withProfile(editItem(draft2, "203,360.000", "203360.500"), { ignoreThousands: true }).find(check => check.id === "gross")?.status)
+      .toBe("conflict");
     // The system's own check (value only) accepts it.
     expect(withProfile(editItem(draft2, "203,360.000", "203360.000"), { methods: {} }).find(check => check.id === "gross")?.status)
       .toBe("matched");
