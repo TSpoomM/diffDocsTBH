@@ -10,6 +10,14 @@ export type SiSection = { id: string; label: string; page: number; x: number; y:
 /** One run of words in a word-level diff: in both, only in SI ("missing"), or only in BL ("extra"). */
 export type SiBlDiffPart = { text: string; kind: "same" | "missing" | "extra" };
 
+/**
+ * One place where the two texts differ, in the words a reviewer uses: what the SI has there, what the
+ * BL has, and what kind of difference it is ("space": only spacing, "case": only capitals, "punctuation":
+ * only . , - : and the like, "text": letters or figures differ, "missing" / "added": only one side has it).
+ */
+export type SiBlChangeKind = "text" | "missing" | "added" | "punctuation" | "space" | "case";
+export type SiBlChange = { si: string; bl: string; kind: SiBlChangeKind };
+
 export type SiBlCheck = {
   id: string;
   label: string;
@@ -37,6 +45,8 @@ export type SiBlCheck = {
   siHeadingRectPages?: number[];
   blHeadingRectPages?: number[];
   diff?: SiBlDiffPart[];
+  /** The differences one by one, for checks that compare text character by character. */
+  changes?: SiBlChange[];
   note?: string;
   /**
    * Set when `expected` is not text quoted from the SI but what a rule asks the BL for (a customer's
@@ -51,6 +61,13 @@ export type SiBlCheck = {
   /** The customer has a person decide this check ("ตรวจด้วยคน"); `reviewed` is that person's tick on the results page. */
   manual?: boolean;
   reviewed?: boolean;
+  /**
+   * The reviewer's decision when going through the flagged checks one by one: "ok" the BL may stay so
+   * (the SI was wrong, or the difference is accepted), "fix" the carrier must change it. `instruction` is
+   * the line of the correction request, when the reviewer rewrote the suggested one.
+   */
+  verdict?: "ok" | "fix";
+  instruction?: string;
 };
 
 /** A heading the reader found in a document, the text it read under it, and the field it stands for (null = not compared). */

@@ -1,5 +1,6 @@
 import type { ChecklistItem, CheckMethod, CompareProfile, ForbiddenPhrase, HeadingRule } from "@/core/models/compare/customerProfile.model";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
+import type { BlCarrierModel, TaughtBlForm } from "@/core/models/compare/blForm.model";
 import type { SiBlCheck, SiBlDiffPart, SiBlResult, SiBlStatus } from "@/core/models/compare/siBl.model";
 import type { BlFieldValue, FieldValue, LayoutItem, Located, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
 import { BlConsistencyService, type ReferenceTotals, type Tonnage } from "./blConsistency.service";
@@ -13,6 +14,8 @@ import { ExactTextService, type ExactOptions } from "./exactText.service";
 import { SI_BL_FIELDS } from "./siBlFields";
 import { SiFieldExtractorService, type SiDocument, type SiGoodsSection } from "./siFieldExtractor.service";
 import { SiBlValueService, type DiffOp } from "./siBlValue.service";
+import { TemplateBoxes } from "./templateBoxes";
+import { TemplateRules } from "./templateRules";
 
 type Evidence = { si: Located[]; bl: Located[] };
 /** BL goods lines taken together, as one run. */
@@ -125,15 +128,14 @@ export class SiBlComparerService {
     const spellingNote = corrected ? `${ref.trim()} น่าจะสะกดผิด: ${corrected.map(pair => `${pair.si} (BL เขียน ${pair.bl})`).join(" · ")} ` +
       "BL แก้ให้ถูกแล้ว โปรดยืนยันว่ายอมรับได้" : undefined;
     return SiBlComparerService.check({ ...base, status: ocr || corrected ? "review" : result.status, diff: result.parts,
-      note: SiBlComparerService.joinNotes(spellingNote, SiBlComparerService.exactNote(result.missing, result.extra, ref),
+      changes: result.changes, note: SiBlComparerService.joinNotes(spellingNote, SiBlComparerService.exactNote(ref),
         ocr ? SiBlComparerService.OCR_NOTE : undefined) }, si.page,
     { si: result.si, bl: result.bl }, { si: si.located, bl: bl.located });
   }
 
-  private static exactNote(missing: string[], extra: string[], ref: string): string | undefined {
-    return SiBlComparerService.joinNotes("ต้องตรงทุกตัวอักษร (ไม่สนการตัดบรรทัด)",
-      missing.length ? `ใน${ref}เขียนว่า: ${missing.join(" · ")}` : undefined,
-      extra.length ? `ใน BL ที่ตรวจเขียนว่า: ${extra.join(" · ")}` : undefined);
+  /** One line on the rule; the differences themselves are listed one by one beside it (`changes`). */
+  private static exactNote(ref: string): string {
+    return `ช่องนี้ต้องพิมพ์เหมือน ${ref.trim()} ทุกตัวอักษร (ขึ้นบรรทัดใหม่ตรงไหนก็ได้)`;
   }
 
   private compareField(field: SiBlFieldDef, si: FieldValue, bl: BlFieldValue, ref: string, method: CheckMethod = "auto"): SiBlCheck {
@@ -987,24 +989,32 @@ export class SiBlComparerService {
     ];
   }
 
-  static readonly UNKNOWN_FORM_NOTE = "ฟอร์ม BL นี้ระบบยังไม่รู้จัก อาจอ่านค่าผิดช่อง โปรดตรวจด้วยคน (สอนฟอร์มนี้ได้ที่หน้า \"ฟอร์มสายเรือ\")";
+  static readonly UNKNOWN_FORM_NOTE = "ฟอร์ม BL นี้ระบบยังไม่รู้จัก อาจอ่านค่าผิดช่อง โปรดตรวจด้วยคน (ผู้ดูแลระบบสอนแม่แบบสายเรือนี้ได้ที่หน้า \"แม่แบบสายเรือ\")";
+
+  static readonly SCAN_NOTE = "BL นี้เป็นไฟล์สแกน ค่าที่อ่านได้มาจาก OCR ซึ่งอ่านผิดหรืออ่านไม่ออกได้ (เช่น ตัวหนังสือที่มีขีดเส้นใต้หรืออยู่ในกรอบจุด) โปรดดูช่องนี้บน BL";
 
   /**
-   * On a BL form the reader has not been tested on, a field difference that looks like a misread
-   * (another box's title in the value, a value far longer than the SI's, several figures in one
-   * figure box) is sent to a person instead of flagged: a wrong red flag costs more trust than a check.
+   * A field difference that may be a misread goes to a person instead of a red flag: a wrong red flag
+   * costs more trust than a check. On a scan an empty box may be OCR's (an underlined or dotted-box value
+   * is dropped), whatever the form; on a known form a value read there is still compared as usual. On a
+   * form the reader has not been tested on, every difference on a scan, and one that looks like a misread
+   * elsewhere (another box's title in the value, a value far longer than the SI's, several figures in one
+   * figure box), may be the wrong box.
    */
-  private static unknownFormCheck(check: SiBlCheck, scanned: boolean): SiBlCheck {
+  private static doubtfulCheck(check: SiBlCheck, known: boolean, scanned: boolean): SiBlCheck {
     const field = SI_BL_FIELDS.find(candidate => candidate.id === check.id);
-    if (!field || check.status !== "conflict" || !check.actual) return check;
+    if (!field) return check;
+    const toPerson = (note: string): SiBlCheck => ({ ...check, status: "review", note: SiBlComparerService.joinNotes(check.note, note) });
+    if (scanned && check.status === "missing" && !check.actual.trim()) return toPerson(SiBlComparerService.SCAN_NOTE);
+    if (check.status !== "conflict" || !check.actual) return check;
+    if (known) return check;
+    if (scanned) return toPerson(SiBlComparerService.UNKNOWN_FORM_NOTE);
     const length = (text: string) => DocLayoutService.normalize(text).length;
     const figures = check.actual.match(/\d[\d,]*(?:\.\d+)?/g)?.length ?? 0;
-    // A scan of an unknown form (KMTC, YY.163): OCR drops underlined or dotted-box values ("PENANG.MALAYSIA",
-    // "203,360.000"), so the box shows a neighbour's text ("A", the CBM figure). Nothing there can be trusted.
-    const doubtful = scanned || BlFieldExtractorService.mentionsHeading(check.actual) ||
+    const doubtful = BlFieldExtractorService.mentionsHeading(check.actual) ||
       length(check.actual) > Math.max(40, length(check.expected) * 2) ||
       ((field.kind === "number" || field.kind === "count") && figures > 1);
-    return doubtful ? { ...check, status: "review", note: SiBlComparerService.joinNotes(check.note, SiBlComparerService.UNKNOWN_FORM_NOTE) } : check;
+    return doubtful ? toPerson(SiBlComparerService.UNKNOWN_FORM_NOTE) : check;
   }
 
   /**
@@ -1014,15 +1024,49 @@ export class SiBlComparerService {
    * The reference (left) document may be an SI or another BL, e.g. a confirmed BL against a new
    * draft; a BL reference is read box by box like the BL it is compared with.
    */
+  /**
+   * A comparison by the carrier template an admin taught: each covered region is read on the SI and the BL
+   * and checked by its own rules, nothing else is guessed. Spelling, e-mails, phone codes and wording the
+   * BL must carry are still checked over the whole BL, as they are not tied to a place.
+   */
+  private compareByTemplate(si: OcrPageModel[], bl: OcrPageModel[], siDoc: SiDocument, blDoc: BlDocument, template: TaughtBlForm,
+    blForm: BlCarrierModel, profile?: CompareProfile): SiBlResult {
+    const regions = template.regions ?? [];
+    const siDiffers = !BlForms.siLooksLikeSample(si, template);
+    // Boxes read values only: the label in front of a value on an SI line, and the BL's printed headings, are left out.
+    // A side's continuation boxes (a description carried to the next page) are read after its first box, as one value.
+    const regionChecks = regions.flatMap(region => {
+      const siRead = TemplateBoxes.readAll(TemplateBoxes.sideBoxes(region, "si"), siDoc.segments, siDoc.labels,
+        segment => this.siReader.valueOf(siDoc, segment));
+      const blRead = TemplateBoxes.readAll(TemplateBoxes.sideBoxes(region, "bl"), blDoc.segments, [...blDoc.headings],
+        segment => blDoc.headings.has(segment) ? null : segment.run);
+      return TemplateRules.checks(region, { si: siRead?.value ?? null, bl: blRead?.value ?? null, siBox: siRead?.box, blBox: blRead?.box }, siDiffers);
+    });
+    const phrases = this.checkPhrases(profile?.requiredPhrases ?? [], blDoc);
+    const siText = si.map(page => page.text).join("\n");
+    const checks = [
+      ...regionChecks,
+      ...phrases.checks,
+      ...this.checkSpelling(blDoc, siText, new Set(phrases.items), profile?.spellingWords ?? []),
+      ...this.checkEmails(blDoc, siText),
+      ...this.checkPhoneCodes(blDoc, siText),
+    ].filter((check, _, all) => !check.id.startsWith("spelling-") || !SiBlComparerService.shownElsewhere(check.actual, all));
+    return { checks, blForm: { ...blForm, template: { regions: regions.length, siDiffers } }, siPages: si.length, blPages: bl.length,
+      referenceKind: "SI", headings: { reference: this.siReader.headings(siDoc).map(heading => ({ page: heading.label.page, title: heading.title,
+        value: heading.value?.run.text.trim() ?? "", fieldId: heading.fieldId })), bl: this.blReader.headings(blDoc) } };
+  }
+
   compare(si: OcrPageModel[], bl: OcrPageModel[], profile?: CompareProfile): SiBlResult {
     this.writing = { exact: { ignoreCase: Boolean(profile?.ignoreCase), ignorePunctuationSpace: Boolean(profile?.ignorePunctuationSpace) },
       ignoreThousands: Boolean(profile?.ignoreThousands), spellingWords: profile?.spellingWords ?? [] };
     const blDoc = this.blReader.read(bl, profile?.blForms);
     const blForm = BlForms.carrier(bl, profile?.blForms);
+    const template = BlForms.taught(bl, profile?.blForms ?? []);
     // Read by OCR: no page of the BL has a text layer.
     const scanned = bl.every(page => !(page.textItems ?? []).some(item => item.fontName));
     const referenceIsBl = BlFieldExtractorService.looksLikeBl(si);
     const siDoc = referenceIsBl ? null : this.siReader.read(si);
+    if (siDoc && template?.regions?.length) return this.compareByTemplate(si, bl, siDoc, blDoc, template, blForm, profile);
     const refDoc = referenceIsBl ? this.blReader.read(si, profile?.blForms) : null;
     const siGoods = siDoc ? this.siReader.goods(si, siDoc) : [];
     const siContinuation = ContinuationService.siBlocks(siGoods);
@@ -1086,7 +1130,7 @@ export class SiBlComparerService {
       ...this.checkPhoneCodes(blDoc, si.map(page => page.text).join("\n")),
       ...(siDoc ? this.checkHeadingRules(profile?.headingRules ?? [], siDoc, blDoc) : []),
     ].filter((check, _, all) => !check.id.startsWith("spelling-") || !SiBlComparerService.shownElsewhere(check.actual, all))
-      .map(check => blForm.known ? check : SiBlComparerService.unknownFormCheck(check, scanned))
+      .map(check => SiBlComparerService.doubtfulCheck(check, blForm.known, scanned))
       .filter(check => method(SiBlComparerService.checkIdOf(check.id)) !== "off")
       .map(check => method(SiBlComparerService.checkIdOf(check.id)) === "manual" ? SiBlComparerService.manual(check) : check);
     const reference = refDoc ? this.blReader.headings(refDoc) : this.siReader.headings(siDoc!).map(heading => ({

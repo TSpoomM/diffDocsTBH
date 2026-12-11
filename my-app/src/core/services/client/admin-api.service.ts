@@ -1,11 +1,15 @@
 import { httpService, HttpService } from "./http.service";
-import type { AdminRole, AdminUser, EmployeeOption } from "@/core/models/admin";
+import type { AdminRole, AdminUser, EmployeeOption, RoleChange } from "@/core/models/admin";
 
 export class AdminApiService {
   constructor(private readonly http: HttpService) {}
 
   list(): Promise<AdminUser[]> {
     return this.http.data<AdminUser[]>("/api/admins");
+  }
+
+  history(): Promise<RoleChange[]> {
+    return this.http.data<RoleChange[]>("/api/admins/history");
   }
 
   listEmployees(): Promise<EmployeeOption[]> {

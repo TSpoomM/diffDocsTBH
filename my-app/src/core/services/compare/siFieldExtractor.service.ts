@@ -73,6 +73,29 @@ export class SiFieldExtractorService {
     return { ...value, heading: DocLayoutService.locateAll(title) };
   }
 
+  /**
+   * The value part of a line of the SI: all of it, or what follows the label on a heading line
+   * ("BOOKING NO. BPENC26000587" gives "BPENC26000587"); null for a heading with nothing after it.
+   */
+  valueOf(doc: SiDocument, segment: Segment): TextRun | null {
+    if (!doc.labels.includes(segment)) return segment.run;
+    const field = SI_BL_FIELDS.find(candidate => candidate.si.labels.some(alias =>
+      SiFieldExtractorService.matches(segment, alias, candidate.si.exact)));
+    const alias = field?.si.labels.find(candidate => SiFieldExtractorService.matches(segment, candidate, field.si.exact));
+    // A line in a heading's font that names no known field: only a "TITLE :" before a colon is cut off.
+    if (!alias && !segment.text.includes(":")) return segment.run;
+    const start = SiFieldExtractorService.inlineStart(segment.text, alias ?? segment.text.split(":")[0]);
+    return start < segment.text.length ? DocLayoutService.slice(segment.run, start, segment.text.length) : null;
+  }
+
+  /** The printed label part of a line: "BOOKING NO." of "BOOKING NO. BPENC26000587"; the whole line when it is all title or all value. */
+  titleOf(doc: SiDocument, segment: Segment): string {
+    const value = this.valueOf(doc, segment);
+    if (!value) return segment.text;
+    if (value === segment.run) return segment.text;
+    return segment.text.slice(0, segment.text.length - value.text.length).trim() || segment.text;
+  }
+
   private contentAt(doc: SiDocument, label: Segment, alias: string): FieldValue | null {
     const start = SiFieldExtractorService.inlineStart(label.text, alias);
     if (start < label.text.length) {

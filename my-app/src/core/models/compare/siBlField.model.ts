@@ -39,11 +39,21 @@ export type SiBlFieldDef = {
 export type BoxRect = { x: number; y: number; width: number; height: number };
 
 /**
+ * The printed title nearest a box when it was drawn ("NOTIFY PARTY"), and where that title was. On
+ * another document of the same form the page may be printed a little higher or lower; the box moves by
+ * as much as its title moved, so "similar, not identical" forms still read the right box.
+ */
+export type BoxAnchor = { text: string; x: number; y: number };
+
+/** A drawn box; `page` (from 1) when it is not on the form's own page. */
+export type TaughtBox = BoxRect & { page?: number; anchor?: BoxAnchor };
+
+/**
  * Fixed box positions of one carrier's printed BL form. Scans lose the small coloured box
  * titles (stamps, OCR noise), but the form layout never moves, so for a recognised form
  * the box is found by position instead of by title.
  */
-export type BlFormTemplate = { carrier: string; detect: RegExp; page: number; boxes: Record<string, BoxRect>;
+export type BlFormTemplate = { carrier: string; detect: RegExp; page: number; boxes: Record<string, TaughtBox>;
   /** Drawn by a person on this form: applies to text-layer pages too, not only scans. */
   taught?: boolean };
 

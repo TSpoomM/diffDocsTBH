@@ -10,7 +10,9 @@
 // standard name (SI, DRAFT1…, FINAL, EDIT1…) and read again only when the PDF changes. <out> defaults to the
 // samples folder; give another one to keep the dumps and reports apart from confidential originals.
 // Taught BL forms exported from the forms page can be put in <out>/forms.json; a NOTE.txt in the job folder
-// (or in <out>/<carrier>/<job>/) is shown in the report.
+// (or in <out>/<carrier>/<job>/) is shown in the report. An expected.json in the job folder is the reviewer's
+// edit sheet written down item by item (see ExpectedEdit in sampleEvaluation.ts): the report then measures
+// the system against it, the main measure, instead of only the draft-to-final difference.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -80,12 +82,11 @@ for (const carrier of dirs(root)) {
     const dumpFolder = path.join(target, "_dump", carrier, job);
     mkdirSync(dumpFolder, { recursive: true });
     writeFileSync(path.join(dumpFolder, "files.json"), JSON.stringify(files, null, 2));
-    const note = readdirSync(folder).find(file => /^note\.txt$/i.test(file));
-    if (note && target !== root) {
+    if (target !== root) {
       mkdirSync(path.join(target, carrier, job), { recursive: true });
-      copyFileSync(path.join(folder, note), path.join(target, carrier, job, "NOTE.txt"));
-    } else if (target !== root) {
-      mkdirSync(path.join(target, carrier, job), { recursive: true });
+      const note = readdirSync(folder).find(file => /^note\.txt$/i.test(file));
+      if (note) copyFileSync(path.join(folder, note), path.join(target, carrier, job, "NOTE.txt"));
+      if (existsSync(path.join(folder, "expected.json"))) copyFileSync(path.join(folder, "expected.json"), path.join(target, carrier, job, "expected.json"));
     }
     for (const { file, name } of files) {
       try {

@@ -5,7 +5,11 @@ import { errorResponse } from "@/lib/server/apiError";
 
 export const runtime = "nodejs";
 
-/** Taught BL forms, shared by everyone who compares: anyone signed in reads, saves and removes; each change is logged. */
+/**
+ * Carrier templates, shared by everyone who compares: anyone signed in reads them (every comparison uses
+ * them); only admins save or remove them, since a wrong box would misread every later BL of the carrier.
+ * Each change is logged.
+ */
 class BlFormsRoute {
   private failure(label: string, error: unknown, fallback: string) {
     const status = error instanceof BlFormNotFoundError ? 404 : error instanceof UserFacingError ? 400 : 500;
@@ -14,6 +18,14 @@ class BlFormsRoute {
 
   private async userId(request: Request) {
     return (await adminAuthService.getAccess(request)).userId;
+  }
+
+  /** The signed-in admin's id, or the response that refuses everyone else. */
+  private async adminId(request: Request): Promise<{ userId: string } | { refused: Response }> {
+    const { userId, isAdmin } = await adminAuthService.getAccess(request);
+    if (!userId) return { refused: BlFormsRoute.signIn() };
+    if (!isAdmin) return { refused: Response.json({ message: "เฉพาะผู้ดูแลระบบเท่านั้นที่สอนหรือแก้แม่แบบสายเรือได้" }, { status: 403 }) };
+    return { userId };
   }
 
   private static signIn() {
@@ -25,16 +37,16 @@ class BlFormsRoute {
       if (!await this.userId(request)) return BlFormsRoute.signIn();
       return Response.json({ data: await blFormService.list() });
     } catch (error) {
-      return this.failure("GET /api/bl-forms", error, "โหลดฟอร์มสายเรือไม่สำเร็จ");
+      return this.failure("GET /api/bl-forms", error, "โหลดแม่แบบสายเรือไม่สำเร็จ");
     }
   }
 
   async post(request: Request) {
     try {
-      const userId = await this.userId(request);
-      if (!userId) return BlFormsRoute.signIn();
-      const form = await blFormService.save(await request.json(), userId);
-      return Response.json({ data: form, message: `บันทึกฟอร์มสายเรือ ${form.carrier} แล้ว` });
+      const access = await this.adminId(request);
+      if ("refused" in access) return access.refused;
+      const form = await blFormService.save(await request.json(), access.userId);
+      return Response.json({ data: form, message: `บันทึกแม่แบบสายเรือ ${form.carrier} แล้ว` });
     } catch (error) {
       return this.failure("POST /api/bl-forms", error, "บันทึกฟอร์มไม่สำเร็จ");
     }
@@ -42,10 +54,10 @@ class BlFormsRoute {
 
   async delete(request: Request) {
     try {
-      const userId = await this.userId(request);
-      if (!userId) return BlFormsRoute.signIn();
-      const form = await blFormService.remove(await request.json(), userId);
-      return Response.json({ data: form, message: `ลบฟอร์มสายเรือ ${form.carrier} แล้ว` });
+      const access = await this.adminId(request);
+      if ("refused" in access) return access.refused;
+      const form = await blFormService.remove(await request.json(), access.userId);
+      return Response.json({ data: form, message: `ลบแม่แบบสายเรือ ${form.carrier} แล้ว` });
     } catch (error) {
       return this.failure("DELETE /api/bl-forms", error, "ลบฟอร์มไม่สำเร็จ");
     }

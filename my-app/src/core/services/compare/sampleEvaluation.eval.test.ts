@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { TaughtBlForm } from "@/core/models/compare/blForm.model";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
-import { SampleEvaluation, type SampleJob } from "./sampleEvaluation";
+import { SampleEvaluation, type ExpectedEdit, type SampleJob, type WrongFlag } from "./sampleEvaluation";
 
 /**
  * The sample-set evaluation, run by `npm run eval -- <folder>` (scripts/eval/run-samples.mjs), which
@@ -25,10 +25,12 @@ function job(dir: string, dump: string, carrier: string, name: string): SampleJo
   const drafts = files.filter(file => kind(file).startsWith("DRAFT"))
     .sort((a, b) => Number(kind(a).slice(5) || 1) - Number(kind(b).slice(5) || 1));
   const notePath = readdirSync(dir).find(file => /^note\.txt$/i.test(file));
+  const expectedPath = path.join(dir, "expected.json");
+  const sheet = existsSync(expectedPath) ? JSON.parse(readFileSync(expectedPath, "utf8")) as { edits?: ExpectedEdit[]; wrongFlags?: WrongFlag[] } : null;
   return {
     carrier, job: name, si: json(path.join(dump, si)), final: final ? json(path.join(dump, final)) : null,
     drafts: drafts.map(file => ({ name: file.replace(/\.json$/, ""), pages: json(path.join(dump, file)) })),
-    note: notePath ? readFileSync(path.join(dir, notePath), "utf8") : undefined,
+    note: notePath ? readFileSync(path.join(dir, notePath), "utf8") : undefined, expected: sheet?.edits, wrongFlags: sheet?.wrongFlags,
   };
 }
 
@@ -45,7 +47,9 @@ describe.skipIf(!root)("sample set evaluation", () => {
     writeFileSync(path.join(root!, "report.md"), SampleEvaluation.markdown(reports));
     writeFileSync(path.join(root!, "report.json"), JSON.stringify(reports, null, 2));
     console.table(SampleEvaluation.summary(reports));
+    const sheets = SampleEvaluation.expectedSummary(reports);
+    if (sheets.length) console.table(sheets);
     console.log(`Report: ${path.join(root!, "report.md")}`);
     expect(reports.length).toBeGreaterThan(0);
-  });
+  }, 300000);
 });

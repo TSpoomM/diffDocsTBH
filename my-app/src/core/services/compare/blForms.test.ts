@@ -42,6 +42,30 @@ describe("BlForms.carrier", () => {
   });
 });
 
+describe("redrawing one box (ระบบดูผิดช่อง)", () => {
+  it("starts from the taught form the BL already is, keeping its id so saving updates it", () => {
+    const saved = { ...acmeForm, id: 7, createdBy: null, updatedAt: "" };
+    expect(BlForms.starting(acmeBl, [saved])).toBe(saved);
+  });
+
+  it("starts from a built-in form's boxes, so the fields not redrawn read as before", () => {
+    const kmtc: OcrPageModel[] = [{ ...acmeBl[0], text: `KMTC ${acmeBl[0].text}` }];
+    const start = BlForms.starting(kmtc, []);
+    expect(start).toMatchObject({ carrier: "KMTC", keywords: [], page: 1 });
+    expect(Object.keys(start?.boxes ?? {})).toEqual(expect.arrayContaining(["shipper", "consignee", "gross"]));
+    expect(() => BlForms.parse({ ...start, keywords: ["KMTC"] })).not.toThrow();
+  });
+
+  it("starts empty on a form nobody knows", () => {
+    expect(BlForms.starting(acmeBl, [])).toBeNull();
+  });
+
+  it("offers the redraw only for checks that have a box", () => {
+    expect(BlForms.teachable("notify")).toBe(true);
+    expect(BlForms.teachable("vesselConsistency")).toBe(false);
+  });
+});
+
 describe("BlForms.parse", () => {
   it("tidies a valid form", () => {
     expect(BlForms.parse({ carrier: "  HMM ", keywords: [" HMM CO., LTD.", ""], page: 1,

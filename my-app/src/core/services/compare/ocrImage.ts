@@ -64,4 +64,51 @@ export class OcrImage {
     }
     return true;
   }
+
+  /** Average of the channels below this is ink for eraseRules. */
+  static readonly RULE_INK = 140;
+
+  /**
+   * Erases ruled lines from a cut-out box, in place: a dark run across at least a fifth of its width (an
+   * underline, a frame's top or bottom) or down most of its height (a frame's side). Letters are never that
+   * long, so they stay. KMTC types each value on an underline touching its letters: read with the line,
+   * "PENANG,MALAYSIA" came back "—RENANG MADAYSIA"; without it, right.
+   */
+  static eraseRules(data: Uint8ClampedArray, width: number, height: number): void {
+    const dark = (x: number, y: number) => {
+      const i = (y * width + x) * 4;
+      return (data[i] + data[i + 1] + data[i + 2]) / 3 < OcrImage.RULE_INK;
+    };
+    const paper = (x: number, y: number) => {
+      const i = (y * width + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+    };
+    // Runs are found on the image as it was, then erased, so a crossing line is found both ways.
+    const erase: [number, number][] = [];
+    const across = Math.max(40, Math.floor(width * 0.2));
+    for (let y = 0; y < height; y++) {
+      let start = -1;
+      for (let x = 0; x <= width; x++) {
+        const on = x < width && dark(x, y);
+        if (on && start < 0) start = x;
+        if (!on && start >= 0) {
+          if (x - start >= across) for (let k = start; k < x; k++) erase.push([k, y]);
+          start = -1;
+        }
+      }
+    }
+    const down = Math.max(20, Math.floor(height * 0.7));
+    for (let x = 0; x < width; x++) {
+      let start = -1;
+      for (let y = 0; y <= height; y++) {
+        const on = y < height && dark(x, y);
+        if (on && start < 0) start = y;
+        if (!on && start >= 0) {
+          if (y - start >= down) for (let k = start; k < y; k++) erase.push([x, k]);
+          start = -1;
+        }
+      }
+    }
+    for (const [x, y] of erase) paper(x, y);
+  }
 }

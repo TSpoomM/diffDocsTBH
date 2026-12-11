@@ -48,6 +48,8 @@ const STEPS = [
   { name: "tb_spelling_word", file: "./008_spelling_word.sql", ready: () => tableExists("tb_spelling_word") },
   { name: "tb_bl_form", file: "./009_bl_form.sql", ready: () => tableExists("tb_bl_form") },
   { name: "tb_misread_report", file: "./010_misread_report.sql", ready: () => tableExists("tb_misread_report") },
+  { name: "tb_rule_set", file: "./011_rule_set.sql", ready: () => tableExists("tb_rule_set") },
+  { name: "tb_bl_form.template", file: "./012_bl_form_template.sql", ready: () => columnExists("tb_bl_form", "template") },
 ];
 
 /** Tables this app reads but does not own (shared with other TBH systems): reported, never created. */

@@ -1,4 +1,4 @@
-import type { SiBlDiffPart, SiBlStatus } from "@/core/models/compare/siBl.model";
+import type { SiBlChange, SiBlChangeKind, SiBlDiffPart, SiBlStatus } from "@/core/models/compare/siBl.model";
 import type { LayoutItem, Located, TextRun } from "@/core/models/compare/siBlField.model";
 import { DocLayoutService } from "./docLayout.service";
 
@@ -11,6 +11,8 @@ export type ExactResult = {
   /** Words only in the reference / only in the BL, for the note. */
   missing: string[];
   extra: string[];
+  /** Each difference as SI / BL text side by side. */
+  changes: SiBlChange[];
   si: Located[];
   bl: Located[];
 };
@@ -156,6 +158,16 @@ export class ExactTextService {
    * company suffix). Only the space: "CO.,LTD" without its last dot is still a difference. With
    * `ignorePunctuationSpace`, any space added or dropped right beside - , : or / too.
    */
+  /** What kind of difference one SI / BL pair is, judged on the texts alone. */
+  static kindOf(si: string, bl: string): SiBlChangeKind {
+    if (!bl) return "missing";
+    if (!si) return "added";
+    if (si.replace(/\s+/g, "") === bl.replace(/\s+/g, "")) return "space";
+    if (si.replace(/\s+/g, "").toUpperCase() === bl.replace(/\s+/g, "").toUpperCase()) return "case";
+    const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();
+    return letters(si) && letters(si) === letters(bl) ? "punctuation" : "text";
+  }
+
   private static accepted(a: string, region: Region, options: ExactOptions = {}): boolean {
     if ((region.removed + region.added).trim()) return false;
     if (/\bCO\.,\s*$/i.test(a.slice(0, region.a0)) && /^\s*LTD\b/i.test(a.slice(region.a1))) return true;
@@ -270,7 +282,7 @@ export class ExactTextService {
     // "CO., LTD" must show the BL's "CO., LTD", not its "LTD" alone. Entries that are only accepted are dropped.
     // Compared folded when case is ignored; what is shown comes from the texts as printed.
     const regions = ExactTextService.alignWords(ExactTextService.fold(a.text, options), ExactTextService.fold(b.text, options));
-    if (regions.every(region => ExactTextService.accepted(a.text, region, options))) return { status: "matched", parts: [], missing: [], extra: [], si: [], bl: [] };
+    if (regions.every(region => ExactTextService.accepted(a.text, region, options))) return { status: "matched", parts: [], missing: [], extra: [], changes: [], si: [], bl: [] };
     // Each difference widened to whole words on both sides; neighbours that then touch become one.
     const grown: { a: [number, number]; b: [number, number]; region: Region; real: boolean }[] = [];
     // A side with nothing changed shows the word around the change only when the change is glued to a
@@ -305,6 +317,7 @@ export class ExactTextService {
     const parts: SiBlDiffPart[] = [];
     const missing: string[] = [];
     const extra: string[] = [];
+    const changes: SiBlChange[] = [];
     let last = 0;
     let status: SiBlStatus = "review";
     for (const entry of shown) {
@@ -313,13 +326,14 @@ export class ExactTextService {
       const added = clean(b.text.slice(...entry.b));
       if (removed) { parts.push({ kind: "missing", text: removed }); missing.push(removed); }
       if (added) { parts.push({ kind: "extra", text: added }); extra.push(added); }
+      if (removed || added) changes.push({ si: removed, bl: added, kind: ExactTextService.kindOf(removed, added) });
       // Anything of the reference changed or lost is wrong; text only added to the BL is wrong
       // unless it is new content (a TAX ID line), which a person judges.
       if (entry.region.removed.trim() || !ExactTextService.addsContent(entry.region.added)) status = "conflict";
       last = Math.max(last, entry.a[1]);
     }
     if (last < a.text.length) parts.push({ kind: "same", text: clean(a.text.slice(last)) });
-    return { status, parts: parts.filter(part => part.text), missing, extra,
+    return { status, parts: parts.filter(part => part.text), missing, extra, changes,
       si: shown.flatMap(entry => entry.a[1] > entry.a[0] ? ExactTextService.locate(si, a, entry.a) : []),
       bl: shown.flatMap(entry => entry.b[1] > entry.b[0] ? ExactTextService.locate(bl, b, entry.b) : []) };
   }

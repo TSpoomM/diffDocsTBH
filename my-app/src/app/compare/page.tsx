@@ -4,20 +4,25 @@ import type { ComparePageState } from "@/core/models/compare/comparePage.model";
 import { Component, type ReactNode } from "react";
 import { ArrowLeftRight, BookA, Info, ListChecks, ScanSearch, X } from "lucide-react";
 
-import { BlFormEditor } from "@/components/compare/blFormEditor";
+import { CarrierTemplateEditor } from "@/components/compare/carrierTemplateEditor";
 import { FilePicker } from "@/components/compare/filePicker";
 import { SiBlWorkspace } from "@/components/compare/siBlWorkspace";
 import { Button, Checkbox, Disclosure, Input, Modal, Select, Spinner, TextArea, Toast } from "@/components/ui";
 import type { CheckMethod } from "@/core/models/compare/customerProfile.model";
 import type { BlFormModel } from "@/core/models/compare/blForm.model";
+import type { RuleSetScope } from "@/core/models/compare/ruleSet.model";
 import type { SpellingWord } from "@/core/models/compare/spellingWord.model";
 import { blFormApiService } from "@/core/services/client/blForm-api.service";
+import { ruleSetApiService } from "@/core/services/client/ruleSet-api.service";
 import { misreadReportApiService } from "@/core/services/client/misreadReport-api.service";
 import { sampleApiService } from "@/core/services/client/sample-api.service";
 import { spellingWordApiService } from "@/core/services/client/spellingWord-api.service";
 import { BlSpelling } from "@/core/services/compare/blSpelling";
 import { CompareService, type SiBlPages } from "@/core/services/compare/compare.service";
+import { BlForms } from "@/core/services/compare/blForms";
 import { DocumentRules, type DocumentRule } from "@/core/services/compare/documentRules";
+import { RuleSets } from "@/core/services/compare/ruleSets";
+import { MISSED_SECTIONS } from "@/core/services/compare/siBlCorrection.service";
 import { SiBlReportService } from "@/core/services/compare/siBlReport.service";
 import { checkMethods, SI_BL_CHECK_OPTIONS } from "@/core/services/compare/siBlFields";
 import { sessionApiService } from "@/core/services/client/session-api.service";
@@ -44,8 +49,17 @@ class ComparePage extends Component<object, ComparePageState> {
     spellingWords: [],
     wordsOpen: false,
     blForms: [],
+    ruleSets: [],
+    appliedSets: [],
+    rulesTouched: false,
+    isAdmin: false,
+    siKeywords: [],
+    customerDraft: null,
+    savingSet: false,
     teachOpen: false,
+    teachFocus: null,
     misread: null,
+    missed: null,
     newWord: "",
     savingWord: false,
     mainFile: null,
@@ -64,9 +78,64 @@ class ComparePage extends Component<object, ComparePageState> {
       Toast.warning("โหลดคำศัพท์ที่เพิ่มไว้ไม่ได้ ระบบใช้คำศัพท์ของระบบไปก่อน", { description: error instanceof Error ? error.message : undefined }));
     // Without the taught forms the reader still knows the carriers it was built for.
     blFormApiService.list().then(blForms => this.setState({ blForms }, this.refresh)).catch(error =>
-      Toast.warning("โหลดฟอร์มสายเรือที่สอนไว้ไม่ได้", { description: error instanceof Error ? error.message : undefined }));
+      Toast.warning("โหลดแม่แบบสายเรือที่สอนไว้ไม่ได้", { description: error instanceof Error ? error.message : undefined }));
+    // Without the rule sets every comparison starts from the general rules, as before they existed.
+    ruleSetApiService.list().then(ruleSets => this.setState({ ruleSets }, () => this.applyRuleSets())).catch(error =>
+      Toast.warning("โหลดกฎประจำของสายเรือ / ลูกค้าไม่ได้ ใช้กฎทั่วไปไปก่อน", { description: error instanceof Error ? error.message : undefined }));
+    void sessionApiService.isAdmin().then(isAdmin => this.setState({ isAdmin }));
     void this.openSample();
   }
+
+  /**
+   * Ticks the rules set for this BL's carrier and this SI's customer, unless the person already changed
+   * a rule for these files. Wording the BL must carry is filled only when the person typed none.
+   */
+  private applyRuleSets(then?: () => void) {
+    const pages = this.pages;
+    const { ruleSets, rulesTouched, blForms, phrasesText } = this.state;
+    if (!pages || rulesTouched) return then?.();
+    const carrier = BlForms.carrier(pages.bl, blForms).name;
+    const sets = RuleSets.matching(ruleSets, { siText: pages.si.map(page => page.text).join("\n"), carrier });
+    this.setState(({ selectedRules }) => {
+      const ticks = RuleSets.ticks(sets, selectedRules);
+      return { selectedRules: ticks.selected, appliedSets: sets.map(({ id, scope, name }) => ({ id, scope, name })),
+        phrasesText: phrasesText.trim() || !ticks.phrases.length ? phrasesText : ticks.phrases.join("\n") };
+    }, () => {
+      this.refresh();
+      then?.();
+    });
+  }
+
+  /** New files: the rule sets pick their rules again. */
+  private static readonly FRESH_RULES = { rulesTouched: false, appliedSets: [] };
+
+  /** An admin saves the ticks on screen as a carrier's or a customer's rule set. */
+  private saveRuleSet = async (scope: RuleSetScope, name: string, keywords: string[] = []) => {
+    const { selectedRules, phrasesText } = this.state;
+    this.setState({ savingSet: true });
+    try {
+      const saved = await ruleSetApiService.save({ scope, name, keywords, ...RuleSets.fromTicks(selectedRules, phrasesText) });
+      this.setState(({ ruleSets, appliedSets }) => ({ customerDraft: null,
+        ruleSets: [...ruleSets.filter(set => set.id !== saved.id), saved],
+        appliedSets: [...appliedSets.filter(set => set.id !== saved.id), { id: saved.id, scope: saved.scope, name: saved.name }] }));
+      Toast.success(`บันทึกกฎประจำของ${scope === "carrier" ? "สายเรือ" : "ลูกค้า"} ${saved.name} แล้ว`,
+        { description: "งานต่อไปที่ตรงกัน ระบบจะติ๊กกฎชุดนี้ให้เอง" });
+    } catch (error) {
+      Toast.error(error, "บันทึกกฎประจำไม่สำเร็จ");
+    } finally {
+      this.setState({ savingSet: false });
+    }
+  };
+
+  private removeRuleSet = async (id: number) => {
+    try {
+      await ruleSetApiService.remove(id);
+      this.setState(({ ruleSets, appliedSets }) => ({ ruleSets: ruleSets.filter(set => set.id !== id),
+        appliedSets: appliedSets.filter(set => set.id !== id) }));
+    } catch (error) {
+      Toast.error(error, "ลบกฎประจำไม่สำเร็จ");
+    }
+  };
 
   /**
    * Opened from the samples page ("/compare?main=<path>&other=<path>"): the two sample PDFs are fetched
@@ -84,7 +153,8 @@ class ComparePage extends Component<object, ComparePageState> {
       this.pages = null;
       // The SI's own rules (the STR marks) are suggested before the checks run, as when files are dropped.
       await this.scanSi(mainFile);
-      this.setState({ mainFile, otherFile, isBusy: false, status: "", siBlResult: null, comparedNames: { main: "", other: "" } },
+      this.setState({ mainFile, otherFile, isBusy: false, status: "", siBlResult: null, comparedNames: { main: "", other: "" },
+        ...ComparePage.FRESH_RULES },
         () => void this.run());
     } catch (error) {
       Toast.error(error, "โหลดไฟล์ตัวอย่างไม่สำเร็จ");
@@ -94,7 +164,7 @@ class ComparePage extends Component<object, ComparePageState> {
 
   /** A form taught from the results: used at once on the BL being checked. */
   private formTaught = (form: BlFormModel) => {
-    this.setState(({ blForms }) => ({ teachOpen: false, blForms: [...blForms.filter(entry => entry.id !== form.id), form] }), this.refresh);
+    this.setState(({ blForms }) => ({ teachOpen: false, teachFocus: null, blForms: [...blForms.filter(entry => entry.id !== form.id), form] }), this.refresh);
   };
 
   /** Sends the reported check with both documents as read, so it can be replayed as a test. */
@@ -140,12 +210,63 @@ class ComparePage extends Component<object, ComparePageState> {
     </Modal>;
   }
 
+  /**
+   * Sends what the system missed with both documents as read: kept as a sample the system must catch
+   * from now on (scripts/eval/export-reports.mjs turns it into an evaluation job).
+   */
+  private sendMissed = async () => {
+    const { missed, siBlResult, comparedNames } = this.state;
+    if (!missed || !this.pages) return;
+    const section = MISSED_SECTIONS.find(entry => entry.id === missed.section) ?? MISSED_SECTIONS.at(-1)!;
+    const current = siBlResult?.checks.find(check => check.id === section.id);
+    this.setState({ missed: { ...missed, sending: true } });
+    try {
+      await misreadReportApiService.send({ checkId: `missed-${section.id}`, checkLabel: `ระบบไม่ได้แจ้ง: ${section.label}`,
+        status: current?.status ?? "matched", expected: current?.expected ?? "", actual: missed.wrong.trim() || current?.actual || "",
+        correctValue: missed.correct, comment: "", carrier: siBlResult?.blForm?.name ?? null,
+        siFile: comparedNames.main, blFile: comparedNames.other, pages: this.pages });
+      Toast.success("บันทึกจุดที่ระบบพลาดแล้ว ขอบคุณครับ", { description: "เก็บเป็นตัวอย่างให้ระบบต้องจับได้ในครั้งต่อไป" });
+      this.setState({ missed: null });
+    } catch (error) {
+      Toast.error(error, "ส่งรายงานไม่สำเร็จ");
+      this.setState(({ missed: now }) => ({ missed: now && { ...now, sending: false } }));
+    }
+  };
+
+  private renderMissedModal() {
+    const { missed } = this.state;
+    const update = (change: Partial<NonNullable<ComparePageState["missed"]>>) =>
+      this.setState(({ missed: now }) => ({ missed: now && { ...now, ...change } }));
+    return <Modal isOpen={Boolean(missed)} onOpenChange={open => { if (!open) this.setState({ missed: null }); }} size="md"
+      title="แจ้งว่าระบบไม่ได้แจ้งจุดนี้"
+      footer={<>
+        <Button variant="ghost" onPress={() => this.setState({ missed: null })}>ยกเลิก</Button>
+        <Button variant="primary" isPending={missed?.sending} isDisabled={!missed?.wrong.trim()} onPress={() => void this.sendMissed()}>ส่งรายงาน</Button>
+      </>}>
+      {missed && <div className="grid gap-4">
+        <p className="text-sm text-muted">ใช้เมื่อเจอจุดผิดใน BL ที่ระบบไม่ได้ชี้ ระบบจะเก็บเอกสารชุดนี้เป็นตัวอย่าง เพื่อให้จับได้ในครั้งต่อไป</p>
+        <Select label="อยู่ในช่องไหนของ BL" value={missed.section} className="w-full"
+          options={MISSED_SECTIONS.map(entry => ({ id: entry.id, label: entry.label, textValue: entry.label }))}
+          onSelectionChange={key => { if (key) update({ section: String(key) }); }} />
+        <TextArea label="ใน BL เขียนผิดว่า" rows={2} value={missed.wrong} placeholder="เช่น ROOM 12"
+          onChange={value => update({ wrong: value })} />
+        <TextArea label="ที่ถูกต้องคือ" rows={2} value={missed.correct} placeholder="เช่น ROOM 21 (ถ้ารู้ เหตุผลก็ใส่ได้)"
+          onChange={value => update({ correct: value })} />
+        <p className="text-xs text-muted">ระบบจะส่งข้อความที่อ่านได้จาก SI และ BL ชุดนี้ไปด้วย (ไม่ได้ส่งไฟล์ PDF) เก็บไว้ในระบบของบริษัทเท่านั้น</p>
+      </div>}
+    </Modal>;
+  }
+
   private renderTeachModal() {
-    const { teachOpen, otherFile } = this.state;
-    return <Modal isOpen={teachOpen && Boolean(otherFile)} onOpenChange={open => this.setState({ teachOpen: open })} size="full" scroll="inside"
-      title="สอนฟอร์ม BL ของสายเรือนี้">
-      {teachOpen && otherFile && <BlFormEditor file={otherFile} pages={this.pages?.bl}
-        onSaved={this.formTaught} onCancel={() => this.setState({ teachOpen: false })} />}
+    const { teachOpen, teachFocus, mainFile, otherFile, blForms } = this.state;
+    const pages = this.pages;
+    // The template this BL already is (changed in place), else a new one named after the carrier the reader recognised.
+    const form = pages ? BlForms.taught(pages.bl, blForms) ?? { carrier: BlForms.carrier(pages.bl, blForms).name ?? "", keywords: [], page: 1, boxes: {} } : null;
+    const close = () => this.setState({ teachOpen: false, teachFocus: null });
+    return <Modal isOpen={teachOpen && Boolean(mainFile && otherFile && pages)} onOpenChange={open => { if (!open) close(); }}
+      size="full" scroll="inside" title={`${form && "id" in form ? "แก้" : "สอน"}แม่แบบสายเรือ${form?.carrier ? ` ${form.carrier}` : ""} จาก SI กับ BL คู่นี้`}>
+      {teachOpen && mainFile && otherFile && pages && <CarrierTemplateEditor siFile={mainFile} blFile={otherFile} pages={pages} form={form}
+        focus={teachFocus ?? undefined} onSaved={this.formTaught} onCancel={close} />}
     </Modal>;
   }
 
@@ -184,7 +305,7 @@ class ComparePage extends Component<object, ComparePageState> {
 
   private setMainFile = (mainFile: File | null) => {
     this.pages = null;
-    this.setState({ mainFile, siBlResult: null, comparedNames: { main: "", other: "" }, status: "" });
+    this.setState({ mainFile, siBlResult: null, comparedNames: { main: "", other: "" }, status: "", ...ComparePage.FRESH_RULES });
     void this.scanSi(mainFile);
   };
 
@@ -196,13 +317,13 @@ class ComparePage extends Component<object, ComparePageState> {
     const token = ++this.scanToken;
     const presets = DocumentRules.presets();
     const keep = (selected: string[]) => selected.filter(id => presets.some(rule => rule.id === id));
-    this.setState(({ selectedRules }) => ({ rules: presets, selectedRules: keep(selectedRules), scanningSi: Boolean(file) }));
+    this.setState(({ selectedRules }) => ({ rules: presets, selectedRules: keep(selectedRules), scanningSi: Boolean(file), siKeywords: [] }));
     if (!file) return;
     try {
       const analysis = await this.service.analyzeSi(file, () => undefined);
       if (token !== this.scanToken) return;
       const fromSi = DocumentRules.fromSi(analysis);
-      this.setState(({ selectedRules }) => ({ rules: [...presets, ...fromSi],
+      this.setState(({ selectedRules }) => ({ rules: [...presets, ...fromSi], siKeywords: analysis.suggestedKeywords,
         selectedRules: [...keep(selectedRules), ...DocumentRules.defaults(fromSi)] }), this.refresh);
     } catch {
       // Suggestions are optional: without them the comparison still runs every check.
@@ -212,19 +333,20 @@ class ComparePage extends Component<object, ComparePageState> {
   };
 
   private toggleRule = (id: string, on: boolean) => {
-    this.setState(({ selectedRules }) => ({
+    this.setState(({ selectedRules }) => ({ rulesTouched: true,
       selectedRules: on ? [...new Set([...selectedRules, id])] : selectedRules.filter(selected => selected !== id) }), this.refresh);
   };
 
   private setOtherFile = (otherFile: File | null) => {
     this.pages = null;
-    this.setState({ otherFile, siBlResult: null, comparedNames: { main: "", other: "" }, status: "" });
+    this.setState({ otherFile, siBlResult: null, comparedNames: { main: "", other: "" }, status: "", ...ComparePage.FRESH_RULES });
   };
 
   private swapFiles = () => {
     const { mainFile, otherFile } = this.state;
     this.pages = null;
-    this.setState({ mainFile: otherFile, otherFile: mainFile, siBlResult: null, comparedNames: { main: "", other: "" }, status: "" });
+    this.setState({ mainFile: otherFile, otherFile: mainFile, siBlResult: null, comparedNames: { main: "", other: "" }, status: "",
+      ...ComparePage.FRESH_RULES });
     void this.scanSi(otherFile);
   };
 
@@ -244,8 +366,11 @@ class ComparePage extends Component<object, ComparePageState> {
     }, 5 * 60 * 1000);
 
     try {
-      this.pages = await this.service.readSiBl(mainFile, otherFile, (status) => this.setState({ status }));
-      this.setState({ siBlResult: this.evaluate(this.pages) });
+      const pages = await this.service.readSiBl(mainFile, otherFile, (status) => this.setState({ status }), this.state.blForms);
+      this.pages = pages;
+      // The carrier's and the customer's rule sets are ticked before the first result, so it already follows them.
+      await new Promise<void>(resolve => this.applyRuleSets(resolve));
+      this.setState({ siBlResult: this.evaluate(pages) });
     } catch (error) {
       Toast.error(error, "เปรียบเทียบไม่สำเร็จ");
     } finally {
@@ -261,7 +386,8 @@ class ComparePage extends Component<object, ComparePageState> {
     return this.service.evaluateSiBl(pages,
       [...new Set(expectedHeadingsText.split(/\r?\n/).map(value => value.trim()).filter(Boolean))],
       { profile: { ...DocumentRules.build(rules, selectedRules, phrasesText, methodOverrides), spellingWords: spellingWords.map(entry => entry.word),
-        blForms: blForms.map(({ carrier, keywords, page, boxes }) => ({ carrier, keywords, page, boxes })) },
+        // The whole template: without its regions a BL of a taught carrier would be checked as if never taught.
+        blForms: blForms.map(({ carrier, keywords, page, boxes, siKeywords, regions }) => ({ carrier, keywords, page, boxes, siKeywords, regions })) },
         labels: DocumentRules.describe(rules, selectedRules, phrasesText, methodOverrides) });
   }
 
@@ -321,8 +447,12 @@ class ComparePage extends Component<object, ComparePageState> {
     try {
       const next = this.evaluate(pages);
       this.setState(({ siBlResult }) => {
-        const reviewed = new Set(siBlResult?.checks.filter(check => check.reviewed).map(check => check.id));
-        return { siBlResult: { ...next, checks: next.checks.map(check => reviewed.has(check.id) ? { ...check, reviewed: true } : check) } };
+        // A person's ticks and answers stay with their checks.
+        const before = new Map(siBlResult?.checks.map(check => [check.id, check]));
+        return { siBlResult: { ...next, checks: next.checks.map(check => {
+          const { reviewed, verdict, instruction } = before.get(check.id) ?? {};
+          return reviewed || verdict ? { ...check, reviewed, verdict, instruction } : check;
+        }) } };
       });
     } catch (error) {
       Toast.error(error, "ตรวจใหม่ตามกฎไม่สำเร็จ");
@@ -338,6 +468,13 @@ class ComparePage extends Component<object, ComparePageState> {
   private toggleReviewed = (id: string) => {
     this.setState(({ siBlResult }) => ({ siBlResult: siBlResult ? { ...siBlResult, checks: siBlResult.checks.map(check =>
       check.id === id ? { ...check, reviewed: !check.reviewed } : check) } : siBlResult }));
+  };
+
+  /** An answer in the one-by-one review; a check the customer leaves to a person counts as reviewed once answered. */
+  private decide = (id: string, verdict: "ok" | "fix" | null, instruction?: string) => {
+    this.setState(({ siBlResult }) => ({ siBlResult: siBlResult ? { ...siBlResult, checks: siBlResult.checks.map(check => check.id !== id ? check :
+      { ...check, verdict: verdict ?? undefined, instruction: verdict === "fix" ? instruction : undefined,
+        reviewed: check.manual ? Boolean(verdict) : check.reviewed }) } : siBlResult }));
   };
 
   private downloadReport = () => {
@@ -375,6 +512,66 @@ class ComparePage extends Component<object, ComparePageState> {
     </section>;
   }
 
+  /** "สายเรือ MAERSK · ลูกค้า Acme": the rule sets ticked for the files on screen. */
+  private appliedText(): string {
+    return this.state.appliedSets.map(set => `${set.scope === "carrier" ? "สายเรือ" : "ลูกค้า"} ${set.name}`).join(" · ");
+  }
+
+  /**
+   * Which rule sets the system ticked, so the person checking need not; admins save the ticks as a
+   * carrier's or a customer's set, and remove sets.
+   */
+  private renderRuleSets() {
+    const { appliedSets, rulesTouched, isAdmin, siBlResult, ruleSets, customerDraft, savingSet, siKeywords, isBusy } = this.state;
+    const carrier = siBlResult?.blForm?.name ?? null;
+    const status = appliedSets.length ? <p className="rounded-lg border border-accent/30 bg-accent-soft/40 px-3 py-2 text-xs leading-relaxed text-foreground">
+      ระบบติ๊กกฎให้แล้วตามกฎประจำของ <span className="font-semibold">{this.appliedText()}</span>
+      {rulesTouched && <span className="text-muted"> · มีการแก้กฎสำหรับงานนี้</span>}
+    </p> : null;
+    if (!isAdmin) return status;
+    const draft = customerDraft;
+    return <section aria-labelledby="rule-sets" className="grid gap-2">
+      {status}
+      <div className="grid gap-2 rounded-xl border border-dashed border-separator p-3">
+        <h3 id="rule-sets" className="text-sm font-semibold text-foreground">บันทึกเป็นกฎประจำ <span className="text-xs font-normal text-muted">(ผู้ดูแลระบบ)</span></h3>
+        <p className="text-xs text-muted">ติ๊กกฎด้านล่างให้ถูกต้องก่อน แล้วบันทึก งานต่อไปที่ตรงกันระบบจะติ๊กให้เอง คนตรวจไม่ต้องติ๊ก</p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" isDisabled={!carrier || isBusy} isPending={savingSet && !draft}
+            onPress={() => carrier && void this.saveRuleSet("carrier", carrier)}>
+            {carrier ? `บันทึกเป็นกฎของสายเรือ ${carrier}` : "กฎของสายเรือ (เปรียบเทียบก่อน ระบบจะรู้ว่าเป็นสายเรือไหน)"}
+          </Button>
+          <Button size="sm" variant="secondary" isDisabled={isBusy} onPress={() => this.setState({ customerDraft: draft ? null :
+            { name: siKeywords[0] ?? "", keywords: siKeywords.join("\n") } })}>บันทึกเป็นกฎของลูกค้า…</Button>
+        </div>
+        {draft && <div className="grid gap-2 rounded-lg bg-surface-secondary p-3">
+          <Input label="ชื่อลูกค้า" value={draft.name} onChange={name => this.setState({ customerDraft: { ...draft, name } })} />
+          <TextArea label="คำที่อยู่ใน SI ของลูกค้านี้" rows={2} value={draft.keywords}
+            description="หนึ่งคำต่อบรรทัด เช่น ชื่อ consignee หรือ notify · SI ที่มีคำใดคำหนึ่งจะใช้กฎชุดนี้"
+            onChange={keywords => this.setState({ customerDraft: { ...draft, keywords } })} />
+          <Button size="sm" variant="primary" isPending={savingSet} className="justify-self-start"
+            onPress={() => void this.saveRuleSet("customer", draft.name, draft.keywords.split(/\r?\n/).map(line => line.trim()).filter(Boolean))}>
+            บันทึกกฎของลูกค้า
+          </Button>
+        </div>}
+        {ruleSets.length > 0 && <Disclosure triggerClassName="w-full py-1 text-xs font-medium text-muted"
+          title={`กฎประจำที่บันทึกไว้ (${ruleSets.length})`}>
+          <ul className="grid gap-1.5 pt-1">
+            {ruleSets.map(set => <li key={set.id} className="flex items-start justify-between gap-2 rounded-lg bg-surface-secondary px-2.5 py-2 text-xs">
+              <span className="grid gap-0.5">
+                <span className="font-medium text-foreground">{set.scope === "carrier" ? "สายเรือ" : "ลูกค้า"} {set.name}
+                  {set.keywords.length > 0 && <span className="font-normal text-muted"> (SI มีคำ: {set.keywords.join(", ")})</span>}</span>
+                <span className="text-muted">{RuleSets.describe(set).join(" · ") || "ใช้กฎทั่วไปตามค่าเริ่มต้น"}</span>
+              </span>
+              <Button size="sm" variant="ghost" isIconOnly aria-label={`ลบกฎประจำของ ${set.name}`} onPress={() => void this.removeRuleSet(set.id)}>
+                <X size={14} aria-hidden="true" />
+              </Button>
+            </li>)}
+          </ul>
+        </Disclosure>}
+      </div>
+    </section>;
+  }
+
   /** The extra rules for this comparison: ticks, no typing, except wording no SI carries (marks printed as a picture). */
   private renderRules(live = false) {
     const { rules, selectedRules, scanningSi, mainFile, isBusy } = this.state;
@@ -386,9 +583,10 @@ class ComparePage extends Component<object, ComparePageState> {
     return <div className="grid gap-5">
       <p className="flex items-start gap-2 rounded-lg bg-surface-secondary px-3 py-2 text-xs leading-relaxed text-muted">
         <Info size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
-        <span>ระบบตรวจทุกหัวข้ออยู่แล้ว ติ๊กเพิ่มเฉพาะที่งานนี้ต้องการ ใช้กับการเปรียบเทียบครั้งนี้เท่านั้น
+        <span>ระบบตรวจทุกหัวข้ออยู่แล้ว และติ๊กกฎประจำของสายเรือ / ลูกค้าให้เอง ปกติไม่ต้องแก้ ติ๊กที่นี่ใช้กับการเปรียบเทียบครั้งนี้เท่านั้น
           {live && <> · <span className="font-medium text-foreground">ผลตรวจเปลี่ยนทันทีที่ติ๊ก</span></>}</span>
       </p>
+      {this.renderRuleSets()}
       {ComparePage.ruleGroup("rules-general", "กฎทั่วไป", "ใช้ได้กับทุกงาน", count(presets), list(presets))}
       {ComparePage.ruleGroup("rules-si", "พบใน SI นี้", "หัวข้อที่ปกติไม่ได้ตรวจ ติ๊กแล้ว BL ต้องมีค่าเดียวกับ SI",
         fromSi.length && !scanningSi ? count(fromSi) : null,
@@ -410,7 +608,7 @@ class ComparePage extends Component<object, ComparePageState> {
         <div className="px-3 pb-3">
           <TextArea label="ข้อความที่ BL ต้องมี" value={phrasesText} rows={3} isDisabled={isBusy}
             description="สิ่งที่ SI ไม่มี เช่น marks ที่เป็นรูป · หนึ่งข้อความต่อบรรทัด"
-            onChange={value => this.setState({ phrasesText: value }, this.refreshSoon)}
+            onChange={value => this.setState({ phrasesText: value, rulesTouched: true }, this.refreshSoon)}
             placeholder={"เช่น STR 20 H2 (IN TRIANGLE)\nPRODUCT OF THAILAND"} />
         </div>
       </Disclosure>
@@ -492,14 +690,18 @@ class ComparePage extends Component<object, ComparePageState> {
       return <main className="w-full">
         <h1 id="compare-title" className="sr-only">เปรียบเทียบ SI กับ BL: {comparedNames.main} กับ {comparedNames.other}</h1>
         <SiBlWorkspace result={siBlResult} siFile={mainFile} blFile={otherFile}
-          onDownload={this.downloadReport} onToggleReviewed={this.toggleReviewed}
+          onDownload={this.downloadReport} onToggleReviewed={this.toggleReviewed} onDecide={this.decide}
           onRestart={() => this.setState({ siBlResult: null })}
-          onTeachForm={() => this.setState({ teachOpen: true })}
+          onTeachForm={this.state.isAdmin ? () => this.setState({ teachOpen: true, teachFocus: null }) : undefined}
+          onFixBox={this.state.isAdmin ? check => this.setState({ teachOpen: true,
+            teachFocus: check.id.startsWith("tpl:") ? { regionId: check.id.split(":")[1] } : { label: check.label } }) : undefined}
           onReportMisread={check => this.setState({ misread: { check, correctValue: "", comment: "", sending: false } })}
+          onReportMissed={() => this.setState({ missed: { section: MISSED_SECTIONS[0].id, wrong: "", correct: "", sending: false } })}
           context={<>
             {siBlResult.referenceKind === "BL" ? "เทียบ BL ต้นฉบับกับ BL ที่ตรวจ" : "เทียบ SI กับ BL"}{" · "}
-            ตรวจทุกหัวข้อ{siBlResult.rules?.length ? <> + <span className="font-semibold text-foreground"
+            {siBlResult.blForm?.template ? `ตามแม่แบบ ${siBlResult.blForm.name}` : "ตรวจทุกหัวข้อ"}{siBlResult.rules?.length ? <> + <span className="font-semibold text-foreground"
               title={siBlResult.rules.join("\n")}>กฎเพิ่ม {siBlResult.rules.length} ข้อ</span></> : ""}
+            {this.state.appliedSets.length ? <> · ตามกฎประจำของ {this.appliedText()}</> : ""}
           </>}
           rules={{ count: ruleCount, panel: <div className="grid gap-5">
             {this.renderRules(true)}
@@ -508,6 +710,7 @@ class ComparePage extends Component<object, ComparePageState> {
         {this.renderWordsModal()}
         {this.renderTeachModal()}
         {this.renderMisreadModal()}
+        {this.renderMissedModal()}
       </main>;
     }
 

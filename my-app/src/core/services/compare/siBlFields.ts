@@ -130,6 +130,22 @@ export const BL_FORM_TEMPLATES: BlFormTemplate[] = [
     originals: { x: 0.22, y: 0.815, width: 0.33, height: 0.022 },
     onboard: { x: 0.18, y: 0.86, width: 0.32, height: 0.047 },
   } },
+  // KMTC sends scans (draft and OBL alike). Its box titles are printed in green, which the OCR clean-up
+  // removes with the colour, so the boxes cannot be found by their titles: they are read by position.
+  // Measured on a KMTC draft and OBL; the gross box is the column under "Gross Weight (KGS)" down to the
+  // end of the cargo table.
+  { carrier: "KMTC", detect: /\bKMTC\b|KOREA\s+MARINE\s+TRANSPORT/i, page: 1, boxes: {
+    shipper: { x: 0, y: 0.018, width: 0.5, height: 0.08 },
+    booking: { x: 0.5, y: 0.019, width: 0.24, height: 0.018 },
+    consignee: { x: 0, y: 0.117, width: 0.5, height: 0.085 },
+    notify: { x: 0, y: 0.215, width: 0.5, height: 0.075 },
+    receipt: { x: 0.5, y: 0.282, width: 0.5, height: 0.016 },
+    delivery: { x: 0.5, y: 0.31, width: 0.5, height: 0.016 },
+    vessel: { x: 0, y: 0.337, width: 0.5, height: 0.016 },
+    loading: { x: 0, y: 0.366, width: 0.5, height: 0.016 },
+    discharge: { x: 0.5, y: 0.366, width: 0.5, height: 0.016 },
+    gross: { x: 0.72, y: 0.42, width: 0.13, height: 0.2 },
+  } },
 ];
 
 /**
@@ -141,6 +157,8 @@ export const BL_CARRIERS: { name: string; detect: RegExp }[] = [
   { name: "Evergreen", detect: /EVER\s*GREEN/gi },
   { name: "ONE", detect: /OCEAN\s+NETWORK\s+EXPRESS/gi },
   { name: "OOCL", detect: /\bOOCL\b|ORIENT\s+OVERSEAS/gi },
+  { name: "CANVAS", detect: /\bCANVAS\b/gi },
+  { name: "RCL", detect: /\bRCL\b|REGIONAL\s+CONTAINER\s+LINES?/gi },
 ];
 
 /** Other BL box headings: never compared, but they bound the boxes around them. */

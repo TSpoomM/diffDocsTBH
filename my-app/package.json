@@ -12,6 +12,7 @@
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
 		"eval": "node scripts/eval/run-samples.mjs",
+		"eval:reports": "node scripts/eval/export-reports.mjs",
 		"migrate": "node scripts/migrations/migrate.mjs --apply",
 		"migrate:check": "node scripts/migrations/migrate.mjs",
 		"migrate:login-rate-limit": "node scripts/migrations/login-rate-limit.mjs --apply",

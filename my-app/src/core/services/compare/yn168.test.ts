@@ -30,7 +30,7 @@ describe("YN.168 (OOCL): the draft the reviewer accepted", () => {
   it("reads the notify party continued in the ALSO NOTIFY box, so only the real differences from the SI remain", () => {
     const notify = find(checks, "notify");
     expect(notify?.actual).toContain("JIAJING@HALCYONAGRI.COM");
-    expect(notify?.note).toContain("32-8562");
+    expect(notify?.changes).toContainEqual({ si: "32-8562", bl: "0532-8562", kind: "text" });
   });
 
   it("finds the SI's '160 PALLET' in the BL's '160 SHRINKWRAPPED PALLETS', for a person to look at rather than a red flag", () => {

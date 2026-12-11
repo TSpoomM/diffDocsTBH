@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminRepository } from "./admin.repository";
 import { LastSuperAdminError } from "@/core/errors/lastSuperAdminError";
 import { SuperAdminRequiredError } from "@/core/errors/superAdminRequiredError";
+import { SelfRoleChangeError } from "@/core/errors/selfRoleChangeError";
 
 const { getConnection } = vi.hoisted(() => ({ getConnection: vi.fn() }));
 vi.mock("@/lib/server/db", () => ({ pool: { getConnection } }));
@@ -62,6 +63,13 @@ describe("AdminRepository privilege changes", () => {
     expect(connection.rollback).toHaveBeenCalledOnce();
   });
 
+  it("refuses a Super Admin changing or removing their own role", async () => {
+    superIds = [1, 2];
+    await expect(repository.upsert({ fsId: "101", role: "admin" }, "101")).rejects.toBeInstanceOf(SelfRoleChangeError);
+    await expect(repository.deleteById(1, "101")).rejects.toBeInstanceOf(SelfRoleChangeError);
+    expect(connection.execute).not.toHaveBeenCalled();
+  });
+
   it("rolls back a privilege change when the audit write fails", async () => {
     superIds = [1, 2];
     failAudit = true;
@@ -77,7 +85,7 @@ describe("AdminRepository privilege changes", () => {
       .resolves.toMatchObject({ fsId: "101", role: "admin" });
     expect(connection.execute).toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO tb_action_log"),
-      ["102", expect.stringContaining("101 (admin)")],
+      ["102", expect.stringContaining("101 (admin) เดิม: super_admin")],
     );
     expect(connection.commit).toHaveBeenCalledOnce();
     expect(connection.rollback).not.toHaveBeenCalled();

@@ -3,6 +3,7 @@ import { errorResponse } from "@/lib/server/apiError";
 import { adminAuthService } from "@/lib/server/adminAuth";
 import { LastSuperAdminError } from "@/core/errors/lastSuperAdminError";
 import { SuperAdminRequiredError } from "@/core/errors/superAdminRequiredError";
+import { SelfRoleChangeError } from "@/core/errors/selfRoleChangeError";
 
 export const runtime = "nodejs";
 
@@ -34,7 +35,8 @@ class AdminsRoute {
       if (error instanceof SuperAdminRequiredError) {
         return Response.json({ message: error.message }, { status: 403 });
       }
-      if (error instanceof InvalidAdminInputError || error instanceof LastSuperAdminError) {
+      if (error instanceof InvalidAdminInputError || error instanceof LastSuperAdminError
+        || error instanceof SelfRoleChangeError) {
         return Response.json({ message: error.message }, { status: 400 });
       }
 
@@ -59,7 +61,8 @@ class AdminsRoute {
       if (error instanceof SuperAdminRequiredError) {
         return Response.json({ message: error.message }, { status: 403 });
       }
-      if (error instanceof InvalidAdminInputError || error instanceof LastSuperAdminError) {
+      if (error instanceof InvalidAdminInputError || error instanceof LastSuperAdminError
+        || error instanceof SelfRoleChangeError) {
         return Response.json({ message: error.message }, { status: 400 });
       }
 

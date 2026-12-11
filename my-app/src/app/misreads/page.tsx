@@ -83,8 +83,9 @@ export default class MisreadsPage extends Component<object, MisreadsPageState> {
     return <main className="mx-auto grid w-full max-w-6xl gap-6 px-4 pb-12 pt-10 sm:px-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="page-title">รายงานระบบอ่านผิด</h1>
-          <p className="page-subtitle">หัวข้อที่ผู้ใช้กด “ระบบอ่านผิด” · ดาวน์โหลดไปเป็นไฟล์ทดสอบ แก้การอ่าน แล้วปิดรายงาน</p>
+          <h1 className="page-title">รายงานระบบพลาด</h1>
+          <p className="page-subtitle">ที่ผู้ใช้กด “ระบบอ่านผิด” หรือ “ระบบไม่ได้แจ้ง” · ดาวน์โหลดไปเป็นตัวอย่างทดสอบ
+            (scripts/eval/export-reports.mjs) แก้ระบบ แล้วปิดรายงาน</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl aria-label="แสดง" value={show} onChange={id => this.setState({ show: id })}
@@ -102,6 +103,7 @@ export default class MisreadsPage extends Component<object, MisreadsPageState> {
             { id: "check", label: "หัวข้อ", isRowHeader: true, render: report => <span className="grid gap-1">
               <span className="font-medium">{report.checkLabel}</span>
               <span className="flex flex-wrap gap-1"><Chip size="sm" variant="soft">{report.carrier ?? "ฟอร์มไม่รู้จัก"}</Chip>
+                <Chip size="sm" variant="soft">{report.checkId.startsWith("missed-") ? "ระบบไม่ได้แจ้ง" : "ระบบอ่านผิด"}</Chip>
                 <Chip size="sm" variant="soft">{report.status}</Chip></span>
             </span> },
             { id: "read", label: "ระบบอ่านได้", className: "max-w-64 text-xs", render: report => clip(report.actual) },

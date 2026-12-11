@@ -106,4 +106,14 @@ describe("exact text: every character, but not where lines break", () => {
     expect(result.extra).toEqual(["LTD", "HARBOR ST.,"]);
     expect(result.parts.filter(part => part.kind === "same").map(part => part.text)).toEqual(["ACME TRADING", "12", "KOWLOON"]);
   });
+
+  it("lists each difference with its kind, so a person sees which ones change what the BL says", () => {
+    const result = ExactTextService.compare(box("SAMPLE TOWN -10110,LAND", "ROOM 12 A@EXAMPLE-MAIL"),
+      box("SAMPLE TOWN- 10110, LAND", "ROOM 21 A@EXAMPLE-MAIL"));
+    expect(result.changes).toEqual([{ si: "TOWN -10110,LAND", bl: "TOWN- 10110, LAND", kind: "space" }, { si: "12", bl: "21", kind: "text" }]);
+    expect(ExactTextService.kindOf("no. -", "NO.-")).toBe("case");
+    expect(ExactTextService.kindOf("CO.,LTD", "CO LTD")).toBe("punctuation");
+    expect(ExactTextService.kindOf("INDIA", "")).toBe("missing");
+    expect(ExactTextService.kindOf("", "TEL")).toBe("added");
+  });
 });

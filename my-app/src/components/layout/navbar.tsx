@@ -17,13 +17,29 @@ type NavbarProps = {
 type NavbarState = {
   isMenuOpen: boolean;
   isSigningOut: boolean;
+  /** The signed-in person's role, which decides the admin-only items; null until read. */
+  role: string | null;
 };
+
+const RANK: Record<string, number> = { admin: 1, super_admin: 2 };
 
 class NavbarBase extends Component<NavbarProps, NavbarState> {
   state: NavbarState = {
     isMenuOpen: false,
     isSigningOut: false,
+    role: null,
   };
+
+  componentDidMount() {
+    sessionApiService.getSession()
+      .then(session => this.setState({ role: session.user?.role ?? null }))
+      .catch(() => undefined);
+  }
+
+  private visibleItems() {
+    const rank = RANK[this.state.role ?? ""] ?? 0;
+    return siteConfig.navItems.filter((item: NavItem) => !item.role || rank >= RANK[item.role]);
+  }
 
   private toggleMenu = () => {
     this.setState(({ isMenuOpen }) => ({ isMenuOpen: !isMenuOpen }));
@@ -100,7 +116,7 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
             <Separator orientation="vertical" className="hidden h-5 sm:block" />
 
             <div className="hidden items-center gap-0.5 sm:flex">
-              {siteConfig.navItems.map((item) => (
+              {this.visibleItems().map((item) => (
                 <span key={item.href}>{this.renderItem(item)}</span>
               ))}
             </div>
@@ -146,7 +162,7 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
         {isMenuOpen ? (
           <div className="border-t border-separator px-4 py-4 sm:hidden">
             <div className="flex flex-col items-start gap-1">
-              {siteConfig.navItems.map((item) => (
+              {this.visibleItems().map((item) => (
                 <span key={item.href}>{this.renderItem(item)}</span>
               ))}
               <Button isDisabled={isSigningOut} size="sm" variant="ghost" onPress={this.signOut}>

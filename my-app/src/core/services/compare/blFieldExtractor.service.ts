@@ -7,6 +7,7 @@ import { DocLayoutService } from "./docLayout.service";
 import { PhrasePattern } from "./phrasePattern";
 import { BL_FORM_TEMPLATES, BL_GOODS_HEADINGS, BL_NOT_HEADINGS, BL_OTHER_HEADINGS, SHIPPED_ON_BOARD, SHIPPED_ON_BOARD_NO_BY, SHIPPED_ON_BOARD_PORT_FIRST, SI_BL_FIELDS } from "./siBlFields";
 import { SiBlValueService } from "./siBlValue.service";
+import { TemplateBoxes } from "./templateBoxes";
 
 /** `template` is set when the BL is a scan of a printed form whose layout we know. */
 export type BlDocument = { segments: Segment[]; headings: Set<Segment>; blocks: Segment[][]; rows: TextRun[]; template?: BlFormTemplate };
@@ -135,8 +136,9 @@ export class BlFieldExtractorService {
    * (a text-layer draft has its own layout and is read by its box titles).
    */
   private static template(pages: OcrPageModel[], forms: TaughtBlForm[]): BlFormTemplate | undefined {
+    // A carrier template with no BL boxes only sets rules: the BL is read as it would be without it.
     const taught = BlForms.taught(pages, forms);
-    if (taught) return BlForms.template(taught);
+    if (taught && Object.keys(taught.boxes).length) return BlForms.template(taught);
     const scanned = pages.filter(page => page.textItems?.length && page.textItems.every(item => !item.fontName));
     const text = scanned.map(page => page.text).join(" ");
     return BL_FORM_TEMPLATES.find(template => template.detect.test(text) &&
@@ -149,11 +151,22 @@ export class BlFieldExtractorService {
     return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
   }
 
+  /**
+   * Where a recognised form's box for this field is on this BL: on its page, moved as far as the
+   * printed title it was drawn under moved (the same carrier's BLs differ a little).
+   */
+  private templateBox(doc: BlDocument, id: string): { page: number; box: BoxRect } | null {
+    const drawn = doc.template?.boxes[id];
+    if (!doc.template || !drawn) return null;
+    const page = drawn.page ?? doc.template.page;
+    return { page, box: TemplateBoxes.place(drawn, [...doc.headings].filter(heading => heading.page === page)) };
+  }
+
   /** The field's box on a recognised form: its text, or the empty box itself. */
   private fromTemplate(doc: BlDocument, field: SiBlFieldDef): BlFieldValue | null {
-    const box = doc.template?.boxes[field.id];
-    if (!doc.template || !box) return null;
-    const page = doc.template.page;
+    const placed = this.templateBox(doc, field.id);
+    if (!placed) return null;
+    const { page, box } = placed;
     // A person drawing a box often takes in its printed title too; the title is not the value.
     const content = doc.segments.filter(segment => segment.page === page && BlFieldExtractorService.inside(segment, box) &&
       !(doc.template?.taught && doc.headings.has(segment)));
@@ -471,9 +484,9 @@ export class BlFieldExtractorService {
       }
     }
     // On a recognised form, text inside a field box belongs to that field, not to the goods.
-    const boxes = Object.values(doc.template?.boxes ?? {});
+    const boxes = Object.keys(doc.template?.boxes ?? {}).flatMap(id => this.templateBox(doc, id) ?? []);
     const content = doc.segments.filter(segment => (!doc.headings.has(segment) || goodsLine(segment)) && segment.y > (tops.get(segment.page) ?? 0) &&
-      !(segment.page === doc.template?.page && boxes.some(box => BlFieldExtractorService.inside(segment, box))));
+      !boxes.some(({ page, box }) => segment.page === page && BlFieldExtractorService.inside(segment, box)));
     return this.layout.blocks(content);
   }
 }

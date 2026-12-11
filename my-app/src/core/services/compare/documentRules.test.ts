@@ -13,8 +13,8 @@ const compare = (bl: unknown, selected: string[], phrasesText = "") => new SiBlC
 
 describe("rules chosen per comparison", () => {
   it("ticks every general rule but TEL / FAX by default", () => {
-    expect(DocumentRules.defaults(presets)).toEqual(["shipper-exact", "parties-exact", "gross-format", "ignore-case", "free-days", "agent"]);
-    expect(DocumentRules.build(presets, DocumentRules.defaults(presets))).toMatchObject({ forbiddenPhrases: [], ignoreCase: true, ignoreThousands: false,
+    expect(DocumentRules.defaults(presets)).toEqual(["shipper-exact", "parties-exact", "gross-format", "ignore-case", "ignore-punctuation-space", "free-days", "agent"]);
+    expect(DocumentRules.build(presets, DocumentRules.defaults(presets))).toMatchObject({ forbiddenPhrases: [], ignoreCase: true, ignorePunctuationSpace: true, ignoreThousands: false,
       methods: { shipper: "exact", consignee: "exact", notify: "exact", gross: "numberExact" } });
   });
 

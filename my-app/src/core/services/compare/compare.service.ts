@@ -11,6 +11,8 @@ import { PdfTextService } from "./pdfText.service";
 import { SiBlComparerService } from "./siBlComparer.service";
 import { SiSectionService } from "./siSection.service";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
+import type { TaughtBlForm } from "@/core/models/compare/blForm.model";
+import { OcrBoxes, type OcrBox } from "./ocrBoxes";
 
 /** The text of both files of a comparison, as read from the PDFs. */
 export type SiBlPages = { si: OcrPageModel[]; bl: OcrPageModel[] };
@@ -48,8 +50,12 @@ export class CompareService {
     return this.evaluateSiBl(await this.readSiBl(siFile, blFile, onStatus), requestedHeadings, rules);
   }
 
-  /** The slow part of a comparison: the text of both PDFs (OCR for scanned pages). Read once, checked many times. */
-  async readSiBl(siFile: File, blFile: File, onStatus: (status: string) => void): Promise<SiBlPages> {
+  /**
+   * The slow part of a comparison: the text of both PDFs (OCR for scanned pages). Read once, checked many times.
+   * With the carrier templates (`forms`), the boxes of the BL's template that fall on scanned pages are read
+   * again one by one, which catches words the whole-page OCR dropped (see OcrBoxes).
+   */
+  async readSiBl(siFile: File, blFile: File, onStatus: (status: string) => void, forms: TaughtBlForm[] = []): Promise<SiBlPages> {
     const read = (label: string, file: File) => this.pdfText.read(file, async (pages) => {
       onStatus(`${label}: reading scanned pages with OCR`);
       await this.ocr.open();
@@ -61,7 +67,30 @@ export class CompareService {
       const si = await read("SI", siFile);
       onStatus("Reading BL PDF…");
       const bl = await read("BL", blFile);
-      return { si, bl };
+      const boxes = OcrBoxes.forTemplate(si, bl, forms);
+      return {
+        si: await this.rereadOpen(siFile, si, boxes.si, onStatus, "SI"),
+        bl: await this.rereadOpen(blFile, bl, boxes.bl, onStatus, "BL"),
+      };
+    } finally {
+      await this.ocr.close();
+    }
+  }
+
+  private async rereadOpen(file: File, pages: OcrPageModel[], boxes: OcrBox[], onStatus: (status: string) => void, label: string) {
+    if (!boxes.length) return pages;
+    onStatus(`${label}: อ่านกรอบในแม่แบบซ้ำทีละกรอบ (${boxes.length} กรอบ)`);
+    await this.ocr.open();
+    return OcrBoxes.apply(pages, boxes, await this.ocr.recognizeBoxes(file, boxes));
+  }
+
+  /** Scanned pages with these boxes read again one by one (the template editor, after a box is drawn). */
+  async rereadBoxes(file: File, pages: OcrPageModel[], boxes: OcrBox[]): Promise<OcrPageModel[]> {
+    const scanned = boxes.filter(box => pages.some(page => page.page === box.page && OcrBoxes.scanned(page)));
+    if (!scanned.length) return pages;
+    try {
+      await this.ocr.open();
+      return OcrBoxes.apply(pages, scanned, await this.ocr.recognizeBoxes(file, scanned));
     } finally {
       await this.ocr.close();
     }
