@@ -153,7 +153,10 @@ export class SiBlValueService {
     const iso = (year: string, month: number, day: string) =>
       month >= 1 && month <= 12 && Number(day) >= 1 && Number(day) <= 31 ?
         `${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}` : null;
-    let match = value.match(new RegExp(`(\\d{1,2})[\\s.\\-/]*${MONTH}[\\s.\\-/,]*(\\d{4})`));
+    // ISO, as MAERSK prints it: "2026-11-30".
+    let match = value.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+    if (match) return iso(match[1], Number(match[2]), match[3]);
+    match = value.match(new RegExp(`(\\d{1,2})[\\s.\\-/]*${MONTH}[\\s.\\-/,]*(\\d{4})`));
     if (match) return iso(match[3], MONTHS.indexOf(match[2]) + 1, match[1]);
     match = value.match(new RegExp(`${MONTH}[\\s.\\-/]*(\\d{1,2})[\\s.,\\-/]+(\\d{4})`));
     if (match) return iso(match[3], MONTHS.indexOf(match[1]) + 1, match[2]);
@@ -163,7 +166,7 @@ export class SiBlValueService {
 
   /** First number followed by KG/KGS, otherwise the first number, as written ("203,360.000"). */
   static numberText(text: string): string | null {
-    const pattern = /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(\s*KGS?\b)?/gi;
+    const pattern = /(\d{1,3}(?:[.,]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(\s*KGS?\b)?/gi;
     const numbers = [...text.matchAll(pattern)];
     return (numbers.find(match => match[2]) ?? numbers[0])?.[1] ?? null;
   }
@@ -171,12 +174,18 @@ export class SiBlValueService {
   /** First number followed by KG/KGS, otherwise the first number. */
   static number(text: string): number | null {
     const written = SiBlValueService.numberText(text);
-    return written === null ? null : parseFloat(written.replace(/,/g, ""));
+    if (written === null) return null;
+    // A number has one decimal point: before the last of several, a dot is a thousands comma read wrong by OCR
+    // ("203.360.000" for 203,360.000, WANHAI's dotted scan).
+    const last = written.lastIndexOf(".");
+    const plain = written.indexOf(".") < last ? written.slice(0, last).replace(/\./g, "") + written.slice(last) : written;
+    return parseFloat(plain.replace(/,/g, ""));
   }
 
   static vessel(text: string): string | null {
     const value = SiBlValueService.digitLookalikes(text.toUpperCase()).replace(/^\s*M\s*\.?\s*V\s*\.?\s+/, "")
-      .replace(/\bV(?:OY(?:AGE)?)?\s*\.?\s*(?=\d)/g, "").replace(/[^A-Z0-9]/g, "");
+      // "V.106W", "VOY 106W", and "V.N100" (a voyage starting with a letter, after a dot only).
+      .replace(/\bV(?:OY(?:AGE)?)?\s*\.?\s*(?=\d)|\bV(?:OY(?:AGE)?)?\s*\.\s*(?=[A-Z]\d)/g, "").replace(/[^A-Z0-9]/g, "");
     return value || null;
   }
 

@@ -1,3 +1,4 @@
+import type { TaughtBlForm } from "./blForm.model";
 import type { Located } from "./siBlField.model";
 
 /** Wording the BL must not carry: anywhere (`field` null) or inside one box, e.g. TEL in the shipper box. */
@@ -8,9 +9,10 @@ export type ForbiddenPhrase = { field: string | null; phrase: string };
  * (words for text, value for figures, same day for dates); "exact" wants every character the same
  * except where lines break; "numberExact" wants the figure written the same (203,360.000);
  * "present" only wants the SI value somewhere on the BL, under any heading; "manual" points at
- * both places and leaves the verdict to a person.
+ * both places and leaves the verdict to a person; "off" skips the check for this customer (every check
+ * runs unless a customer says so, e.g. YY's carrier never prints the booking number).
  */
-export type CheckMethod = "auto" | "exact" | "numberExact" | "present" | "manual";
+export type CheckMethod = "auto" | "exact" | "numberExact" | "present" | "manual" | "off";
 
 /** An SI heading with no BL field of its own (BRANCH REF, REMARKS), checked by its value alone. */
 export type HeadingRule = { title: string; method: "present" | "manual" };
@@ -28,7 +30,10 @@ export type CustomerProfile = {
   name: string;
   /** Words found in that customer's SI (consignee / notify name), used to pick the profile automatically. */
   keywords: string[];
-  /** Check ids to run (see SI_BL_CHECK_OPTIONS). */
+  /**
+   * Stored for older records only: every check now runs for every customer, so the comparison ignores
+   * this. New and edited profiles save the full list (SI_BL_CHECK_OPTIONS).
+   */
   checks: string[];
   /**
    * Wording that must appear somewhere on the BL, e.g. "14 DAYS FREE DEMURRAGE". Parts that change per
@@ -64,8 +69,24 @@ export type CustomerProfileLog = {
   createdAt: string;
 };
 
-/** The part of a profile the comparison needs. */
-export type CompareProfile = Pick<CustomerProfile, "checks" | "requiredPhrases"> & Partial<Pick<CustomerProfile, "forbiddenPhrases" | "methods" | "headingRules" | "checklist">>;
+/** The extra rules of one comparison, on top of the checks that always run. */
+export type CompareProfile = Pick<CustomerProfile, "requiredPhrases"> & Partial<Pick<CustomerProfile, "forbiddenPhrases" | "methods" | "headingRules" | "checklist">> & {
+  /** Words people added to the spelling check (see BlSpelling). */
+  spellingWords?: string[];
+  /** BL forms people taught (see BlForms). */
+  blForms?: TaughtBlForm[];
+  /**
+   * The goods state the net weight in full words ("NETT WEIGHT : 201,600.00 KGS"), not "N.W.", and carry no
+   * "G.W." line, unless the SI itself writes them so (Teck Bee Hang's reviewers correct both on every carrier).
+   */
+  weightWording?: boolean;
+  /** Text checked "exact" takes capitals and small letters as the same ("To Order" = "TO ORDER"). */
+  ignoreCase?: boolean;
+  /** Text checked "exact" lets a space beside - , : / come or go ("BANGKOK -10110,THAILAND" = "BANGKOK- 10110, THAILAND"). */
+  ignorePunctuationSpace?: boolean;
+  /** Figures checked "numberExact" may leave out the thousands comma ("203360.000" = "203,360.000"). */
+  ignoreThousands?: boolean;
+};
 
 /** One heading found in a sample SI, what was under it, and the check it leads to (if any). */
 export type SiHeadingFinding = {

@@ -1,13 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { Component } from "react";
 
 import { siteConfig, type NavItem } from "@/config/site";
-import { Button, Toast } from "@/components/ui";
+import { Button, Link, Separator, Toast } from "@/components/ui";
 import { basePathService } from "@/core/services/client/basePath.service";
 import { sessionApiService } from "@/core/services/client/session-api.service";
 
@@ -18,13 +17,29 @@ type NavbarProps = {
 type NavbarState = {
   isMenuOpen: boolean;
   isSigningOut: boolean;
+  /** The signed-in person's role, which decides the admin-only items; null until read. */
+  role: string | null;
 };
+
+const RANK: Record<string, number> = { admin: 1, super_admin: 2 };
 
 class NavbarBase extends Component<NavbarProps, NavbarState> {
   state: NavbarState = {
     isMenuOpen: false,
     isSigningOut: false,
+    role: null,
   };
+
+  componentDidMount() {
+    sessionApiService.getSession()
+      .then(session => this.setState({ role: session.user?.role ?? null }))
+      .catch(() => undefined);
+  }
+
+  private visibleItems() {
+    const rank = RANK[this.state.role ?? ""] ?? 0;
+    return siteConfig.navItems.filter((item: NavItem) => !item.role || rank >= RANK[item.role]);
+  }
 
   private toggleMenu = () => {
     this.setState(({ isMenuOpen }) => ({ isMenuOpen: !isMenuOpen }));
@@ -56,32 +71,19 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
 
   private renderItem(item: NavItem) {
     const isActive = !item.isExternal && this.isActive(item);
-    const className = `rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors ${
+    const className = `rounded-md px-2.5 py-1.5 text-sm font-medium no-underline transition-colors ${
       isActive
         ? "bg-default text-foreground"
         : "text-muted hover:bg-default/60 hover:text-foreground"
     }`;
-
-    if (item.isExternal) {
-      return (
-        <a
-          className={className}
-          href={item.href}
-          rel="noopener noreferrer"
-          target="_blank"
-          onClick={this.closeMenu}
-        >
-          {item.label}
-        </a>
-      );
-    }
 
     return (
       <Link
         aria-current={isActive ? "page" : undefined}
         className={className}
         href={item.href}
-        onClick={this.closeMenu}
+        isExternal={item.isExternal}
+        onPress={this.closeMenu}
       >
         {item.label}
       </Link>
@@ -91,12 +93,14 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
   render() {
     const { isMenuOpen, isSigningOut } = this.state;
     return (
+      // The bar and its bottom border make 3.5rem together: pages size themselves to 100dvh - 3.5rem, and one pixel
+      // more gave the whole page a scrollbar that came and went, resizing the PDFs back and forth.
       <nav className="sticky top-0 z-40 border-b border-separator bg-surface/80 backdrop-blur-md backdrop-saturate-150">
-        <div className="mx-auto flex h-14 items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-[calc(3.5rem-1px)] items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-5">
             <Link
-              className="flex shrink-0 items-center gap-2.5 text-[0.9375rem] font-semibold tracking-tight"
-              href="/"
+              className="flex shrink-0 items-center gap-2.5 text-[0.9375rem] font-semibold tracking-tight text-foreground no-underline"
+              href="/compare"
             >
               <Image
                 priority
@@ -109,10 +113,10 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
               <span>{siteConfig.name}</span>
             </Link>
 
-            <span aria-hidden="true" className="hidden h-5 w-px bg-separator sm:block" />
+            <Separator orientation="vertical" className="hidden h-5 sm:block" />
 
             <div className="hidden items-center gap-0.5 sm:flex">
-              {siteConfig.navItems.map((item) => (
+              {this.visibleItems().map((item) => (
                 <span key={item.href}>{this.renderItem(item)}</span>
               ))}
             </div>
@@ -158,7 +162,7 @@ class NavbarBase extends Component<NavbarProps, NavbarState> {
         {isMenuOpen ? (
           <div className="border-t border-separator px-4 py-4 sm:hidden">
             <div className="flex flex-col items-start gap-1">
-              {siteConfig.navItems.map((item) => (
+              {this.visibleItems().map((item) => (
                 <span key={item.href}>{this.renderItem(item)}</span>
               ))}
               <Button isDisabled={isSigningOut} size="sm" variant="ghost" onPress={this.signOut}>

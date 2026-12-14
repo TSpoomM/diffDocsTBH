@@ -2,7 +2,8 @@ import { httpService, HttpService } from "./http.service";
 
 export type SessionRole = "user" | "admin" | "super_admin";
 export type SessionUser = { role?: SessionRole | string };
-export type SessionResponse = { user?: SessionUser };
+/** `empId` is the signed-in person's employee id, the same id roles are kept under. */
+export type SessionResponse = { empId?: string; user?: SessionUser };
 
 /** How long a session answer is shared between callers, e.g. the app shell and the page below it. */
 const SESSION_REUSE_MS = 10 * 1000;
@@ -51,6 +52,15 @@ export class SessionApiService {
       return SessionApiService.hasSuperAdminRole(await this.getSession());
     } catch {
       return false;
+    }
+  }
+
+  /** The signed-in person's employee id, or "" when it cannot be read. */
+  async employeeId() {
+    try {
+      return String((await this.getSession()).empId ?? "").trim();
+    } catch {
+      return "";
     }
   }
 

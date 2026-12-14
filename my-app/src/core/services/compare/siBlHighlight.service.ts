@@ -41,13 +41,20 @@ export class SiBlHighlightService {
       height: Math.max(a.y + a.height, b.y + b.height) - y };
   }
 
-  /** Neighbouring word boxes as one box per line or paragraph. */
-  static mergeAdjacent(rects: PageRect[]): PageRect[] {
+  /**
+   * Neighbouring word boxes as one box per line or paragraph. With `tight` (the words to look at), boxes join
+   * on their own line only, as a highlighter marks text: "ADD: 9 / F, EAST" at the end of one line and
+   * "SHUANGGUAN MANSION" at the start of the next stay two marks, or one box would cover the unchanged words
+   * between them (and, joined down a column of lines, any unchanged word under its width).
+   */
+  static mergeAdjacent(rects: PageRect[], tight = false): PageRect[] {
     const merged: PageRect[] = [];
+    const joins = (a: PageRect, b: PageRect) => this.adjacent(a, b) && (!tight ||
+      this.overlaps(a.y, a.y + a.height, b.y, b.y + b.height) >= Math.min(a.height, b.height) / 2);
     for (const rect of rects) {
       let current = rect;
       for (let index = 0; index < merged.length;) {
-        if (this.adjacent(current, merged[index])) {
+        if (joins(current, merged[index])) {
           current = this.union(current, merged[index]);
           merged.splice(index, 1);
           index = 0;
@@ -95,8 +102,8 @@ export class SiBlHighlightService {
         });
         let index = 0;
         const prefix = `${check.id}-${side.toLowerCase()}${kind ? `-${kind}` : ""}`;
-        return [...byPage].flatMap(([page, pageRects]) => SiBlHighlightService.mergeAdjacent(pageRects).map(rect => ({
-          id: `${prefix}-${index++}`, checkId: check.id, label: check.label, page, status: check.status, rect, color,
+        return [...byPage].flatMap(([page, pageRects]) => SiBlHighlightService.mergeAdjacent(pageRects, !kind).map(rect => ({
+          id: `${prefix}-${index++}`, checkId: check.id, label: side === "SI" && check.siLabel ? check.siLabel : check.label, page, status: check.status, rect, color,
           ...(kind ? { kind } : {}),
         })));
       };

@@ -11,10 +11,17 @@ type VesselMention = { where: string; text: string; name: string; voyage: string
 /** One line of the container list: the container, and the share of the cargo printed beside it. */
 /** Totals the reference document states (the SI gives only totals), to hold the container lines against. */
 export type ReferenceTotals = { name: string; packages: { value: number; located: Located[] } | null;
-  gross: { value: number; located: Located[] } | null };
+  gross: { value: number; located: Located[] } | null;
+  /** The reference's cargo weight in tonnes (its quantity in MT, its net weight / 1000), to tell a CBM figure from a weight. */
+  tonnes?: Tonnage[] };
+
+/** A weight in tonnes, what it was read from, and where (in the reference when `fromReference`). */
+export type Tonnage = { value: number; from: string; fromReference: boolean; located: Located[] };
 
 export type ContainerLine = { number: string; packages: number | null; gross: number | null; cbm: number | null;
-  run: TextRun; located: Located[] };
+  run: TextRun; located: Located[];
+  /** Where each figure sits on the line, so the check can mark the numbers it added up. */
+  spots: { packages: Located[]; gross: Located[]; cbm: Located[] } };
 
 /** ISO 6346: owner code (3 letters + U/J/Z), 6-digit serial, check digit. Spaces inside are allowed. */
 const CONTAINER = /\b([A-Z]{3}[UJZ])\s?(\d{6})\s?(\d)\b/;
@@ -97,6 +104,9 @@ export class BlConsistencyService {
     const [reference, ...others] = mentions;
     const key = (name: string) => name.replace(/\s/g, "");
     const verdict = (other: VesselMention): SiBlStatus => {
+      // The same characters split differently: a name with a number, the voyage joined by a hyphen
+      // (MAERSK: "HE YUAN SHUN 89 648N" in the box, "HE YUAN SHUN 89-648N" in the notation).
+      if (SiBlValueService.vessel(reference.text) === SiBlValueService.vessel(other.text)) return "matched";
       const sameVoyage = reference.voyage !== null && reference.voyage === other.voyage;
       const voyagesDiffer = reference.voyage !== null && other.voyage !== null && reference.voyage !== other.voyage;
       if (key(reference.name) !== key(other.name)) {
@@ -135,8 +145,12 @@ export class BlConsistencyService {
       const packages = rest.match(PACKAGES);
       const cbm = [...rest.matchAll(CBM)][0];
       const value = (text: string | undefined) => text === undefined ? null : parseFloat(text.replace(/,/g, ""));
+      const offset = match.index + match[0].length;
+      const spot = (hit: RegExpMatchArray | undefined, text: string | undefined) => hit?.index === undefined || !text ? [] :
+        DocLayoutService.locate(run, offset + hit.index, offset + hit.index + text.length);
       found.set(number, { number, run, packages: value(packages?.[1].match(/^[\d,]+/)?.[0]), gross: value(gross[1]),
-        cbm: value(cbm?.[1]), located: DocLayoutService.locate(run, match.index, match.index + match[0].length) });
+        cbm: value(cbm?.[1]), located: DocLayoutService.locate(run, match.index, offset),
+        spots: { packages: spot(packages ?? undefined, packages?.[1]), gross: spot(gross, gross[0]), cbm: spot(cbm, cbm?.[0]) } });
     }
     return [...found.values()];
   }
@@ -172,6 +186,87 @@ export class BlConsistencyService {
   }
 
   /**
+   * The total measurement (CBM). Carriers copy the weight in tonnes into it: "QUANTITY: 201.6MTS" became
+   * "201.6000" under Measurement (KMTC YY.163, RCL YY.218), "QUANTITY(MT): 100.800" became "100.800CBM" (ONE
+   * YP.114); the reviewers wrote the real volume. A measurement equal to the cargo's weight in tonnes (the
+   * quantity in MT or the net weight / 1000, on the BL or in the reference) is flagged; a Measurement box
+   * left empty is missing (MAERSK YN.173 draft 1). On a scan whose box title was not read, a figure standing
+   * alone that equals the tonnage ("201.6000") goes to a person.
+   */
+  checkMeasurement(doc: BlDocument, containers = this.containers(doc), reference?: ReferenceTotals): SiBlCheck[] {
+    const base = { id: "measurement", label: "Measurement (CBM)" };
+    const weights = [...this.tonnes(doc), ...(reference?.tonnes ?? [])];
+    const format = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 4 });
+    const sameAs = (value: number) => weights.find(weight => Math.abs(weight.value - value) < 0.005);
+    const box = this.measurementBox(doc);
+    const total = this.totalCbm(doc, containers) ?? box?.value ?? null;
+    // A scan (no text layer): "210.0000" may have been read as "201.6000".
+    const ocr = !doc.segments.some(segment => segment.run.spans.some(span => span.item.fontName));
+    if (!total) {
+      const lone = box ? null : this.loneTonnage(doc, sameAs);
+      if (lone) {
+        return [BlConsistencyService.check({ ...base, status: "review", expected: "ปริมาตรรวม (CBM)", actual: lone.text,
+          note: `ตัวเลข ${lone.text} ใน BL เท่ากับน้ำหนัก ${format(lone.weight.value)} ตัน (${lone.weight.from}) ถ้าเป็นช่อง Measurement แปลว่าสายเรือใส่น้ำหนักลงช่องปริมาตร โปรดตรวจ` },
+        [...lone.located, ...lone.weight.located], lone.weight.fromReference ? lone.weight.located : [])];
+      }
+      if (!box) return [];
+      return [BlConsistencyService.check({ ...base, status: "missing", expected: "ปริมาตรรวม (CBM)", actual: "",
+        note: `ช่อง ${box.title} ใน BL ว่าง โปรดให้สายเรือใส่ปริมาตรรวม` }, box.located)];
+    }
+    const weight = sameAs(total.value);
+    return [BlConsistencyService.check({ ...base, status: weight ? (ocr ? "review" : "conflict") : "matched",
+      expected: weights.length ? `ปริมาตร (CBM) ไม่ใช่น้ำหนักเป็นตัน (${format(weights[0].value)} MT)` : "ปริมาตรรวม (CBM)",
+      actual: `${format(total.value)} CBM`,
+      note: weight ? `ปริมาตร ${format(total.value)} เท่ากับน้ำหนัก ${format(weight.value)} ตัน (${weight.from}) สายเรือน่าจะใส่น้ำหนักลงช่องปริมาตร โปรดตรวจปริมาตรจริง${ocr ? ` · ${OCR_NOTE}` : ""}` : undefined,
+    }, weight && !weight.fromReference ? [...total.located, ...weight.located] : total.located,
+    weight?.fromReference ? weight.located : [])];
+  }
+
+  /** The figure under a Measurement / CBM box title, when the BL prints it without a unit ("201.6000"). */
+  private measurementBox(doc: BlDocument): { title: string; value: { value: number; located: Located[] } | null; located: Located[] } | null {
+    const heading = [...doc.headings].find(segment => /\bMEASUREMENT\b|\bCU\.?\s*METRES?\b|\(\s*(?:CBM|M3)\s*\)/i.test(segment.text));
+    if (!heading) return null;
+    const content = this.reader.boxContent(doc, heading);
+    for (const segment of DocLayoutService.readingOrder(content)) {
+      const match = segment.text.match(/^\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d+)\s*(?:CBM|M3)?\s*$/i);
+      if (match?.index === undefined) continue;
+      const start = segment.text.indexOf(match[1]);
+      return { title: heading.text.trim(), value: { value: parseFloat(match[1].replace(/,/g, "")),
+        located: DocLayoutService.locate(segment.run, start, start + match[1].length) }, located: DocLayoutService.locateAll(heading.run) };
+    }
+    return { title: heading.text.trim(), value: null, located: DocLayoutService.locateAll(heading.run) };
+  }
+
+  /** A figure printed on its own with three or four decimals ("201.6000"), equal to the tonnage. */
+  private loneTonnage(doc: BlDocument, sameAs: (value: number) => Tonnage | undefined) {
+    for (const segment of doc.segments) {
+      const match = segment.text.match(/^\s*(\d{1,3}(?:,\d{3})*\.\d{3,4})\s*$/);
+      const weight = match ? sameAs(parseFloat(match[1].replace(/,/g, ""))) : undefined;
+      if (match && weight) return { text: match[1], weight, located: DocLayoutService.locateAll(segment.run) };
+    }
+    return null;
+  }
+
+  /** The cargo weight in tonnes as these lines state it: "QUANTITY: 201.6MTS", "QUANTITY(MT): 100.800". */
+  static tonnesIn(runs: TextRun[], fromReference = false): Tonnage[] {
+    for (const run of runs) {
+      const match = run.text.match(/QUANTITY\s*(\(\s*MT\s*\))?\s*:?\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*(M\.?\s?TS?\b|M\/T\b)?/i);
+      if (match?.index === undefined || !(match[1] || match[3])) continue;
+      return [{ value: parseFloat(match[2].replace(/,/g, "")), from: match[0].trim(), fromReference,
+        located: DocLayoutService.locate(run, match.index, match.index + match[0].length) }];
+    }
+    return [];
+  }
+
+  /** The BL's own tonnage: its quantity in MT and its net weight in tonnes. */
+  private tonnes(doc: BlDocument): Tonnage[] {
+    const net = this.reader.field(doc, SI_BL_FIELDS.find(field => field.id === "net")!);
+    const kgs = net?.run.text ? SiBlValueService.number(net.run.text) : null;
+    return [...BlConsistencyService.tonnesIn(doc.rows),
+      ...(net && kgs ? [{ value: kgs / 1000, from: `NET WEIGHT ${net.run.text.trim()}`, fromReference: false, located: net.located }] : [])];
+  }
+
+  /**
    * Container lines add up to the totals: packages (10 x 16 = 160), gross weight (10 x 20,640 =
    * 206,400 KGS) and measurement, against the BL's own totals and, when given, the SI's (the SI
    * states only the total; the BL splits it by container). A figure is summed only when every
@@ -186,9 +281,9 @@ export class BlConsistencyService {
       return value && number !== null ? { value: number, located: value.located } : null;
     };
     const metrics = [
-      { label: "จำนวนหีบห่อ", unit: "", pick: (line: ContainerLine) => line.packages, bl: fromField("packages"), si: reference?.packages ?? null },
-      { label: "น้ำหนักรวม", unit: " KGS", pick: (line: ContainerLine) => line.gross, bl: fromField("gross"), si: reference?.gross ?? null },
-      { label: "ปริมาตร", unit: " CBM", pick: (line: ContainerLine) => line.cbm, bl: this.totalCbm(doc, containers), si: null },
+      { label: "จำนวนหีบห่อ", unit: "", key: "packages" as const, pick: (line: ContainerLine) => line.packages, bl: fromField("packages"), si: reference?.packages ?? null },
+      { label: "น้ำหนักรวม", unit: " KGS", key: "gross" as const, pick: (line: ContainerLine) => line.gross, bl: fromField("gross"), si: reference?.gross ?? null },
+      { label: "ปริมาตร", unit: " CBM", key: "cbm" as const, pick: (line: ContainerLine) => line.cbm, bl: this.totalCbm(doc, containers), si: null },
     ].filter(metric => (metric.bl || metric.si) && containers.every(line => metric.pick(line) !== null));
     if (!metrics.length) return [];
     const format = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -207,12 +302,16 @@ export class BlConsistencyService {
       result.si ? `ใน ${refName} ${format(result.si.value)}${result.unit}${result.siOk ? "" : " ✗"}` : "",
     ].filter(Boolean).join(" · ");
     const against = reference ? `ยอดรวมใน BL และใน ${refName}` : "ยอดรวมใน BL";
-    return [BlConsistencyService.check({ id: "containerTotals", label: "น้ำหนัก/จำนวนแต่ละตู้ รวมแล้วเท่ากับยอดรวม", status,
+    const base = { id: "containerTotals", label: "น้ำหนัก/จำนวนแต่ละตู้ รวมแล้วเท่ากับยอดรวม", status,
       expected: `ผลรวมรายตู้ (${containers.length} ตู้) ต้องเท่ากับ${against}: ${results.map(result => result.label).join(", ")}`,
       actual: results.map(line).join(" | "),
       note: wrong.length ? `ยอดไม่ตรงกัน: ${wrong.map(line).join(" | ")}${ocr ? ` · ${OCR_NOTE}` : ""}` : undefined,
-    }, wrong.length ? [...wrong.flatMap(result => result.bl?.located ?? []), ...containers.flatMap(entry => DocLayoutService.locateAll(entry.run))] :
-      results.flatMap(result => result.bl?.located ?? []),
-    results.flatMap(result => result.si?.located ?? []))];
+    };
+    // Mark every figure that was added up, on each container line, beside the totals it was held against,
+    // so a matched check shows its working too. When a sum is off, only that figure's numbers are marked.
+    const shown = wrong.length ? wrong : results;
+    return [BlConsistencyService.check(base,
+      [...shown.flatMap(result => result.bl?.located ?? []), ...shown.flatMap(result => containers.flatMap(entry => entry.spots[result.key]))],
+      shown.flatMap(result => result.si?.located ?? []))];
   }
 }

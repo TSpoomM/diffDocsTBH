@@ -5,7 +5,7 @@ import { CustomerProfileRules, InvalidCustomerProfileError } from "@/core/servic
 
 export class CustomerProfileNotFoundError extends UserFacingError {
   constructor() {
-    super("ไม่พบรายการตรวจของลูกค้านี้");
+    super("ไม่พบกฎของลูกค้านี้");
   }
 }
 

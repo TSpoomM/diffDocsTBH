@@ -22,6 +22,12 @@ describe("SiBlValueService", () => {
   it("normalizes vessel, original count and freight values", () => {
     expect(SiBlValueService.vessel("SINAR BINTAN V.925S")).toBe(SiBlValueService.vessel("SINAR BINTAN 925S"));
     expect(SiBlValueService.vessel("M.V. EVER OATH 0576-105N")).toBe(SiBlValueService.vessel("EVER OATH V.0576-105N"));
+    expect(SiBlValueService.vessel("SAMPLE VISION V.N100")).toBe(SiBlValueService.vessel("SAMPLE VISION N100"));
+    // OCR reading a thousands comma as a dot: one number still, not 203.36.
+    expect(SiBlValueService.number("203.360.000 KGS")).toBe(203360);
+    expect(SiBlValueService.number("1.234")).toBe(1.234);
+    expect(SiBlValueService.number("203,360.000")).toBe(203360);
+    expect(SiBlValueService.vessel("SAMPLE VOYAGER V.2607N")).not.toBe(SiBlValueService.vessel("SAMPLE VOYAGER"));
     expect(SiBlValueService.count("THREE")).toBe(SiBlValueService.count("[3] ORIGINAL"));
     expect(SiBlValueService.count("THREE (3)")).toBe("3");
     expect(SiBlValueService.choice("OCEAN FREIGHT PREPAID")).toBe("PREPAID");

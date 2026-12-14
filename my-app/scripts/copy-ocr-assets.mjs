@@ -23,3 +23,8 @@ cpSync(
   join("node_modules", "@tesseract.js-data", "eng", "4.0.0_best_int", "eng.traineddata.gz"),
   join(out, "lang", "eng.traineddata.gz"),
 );
+
+// pdf.js image decoders (JBIG2 / CCITT fax scans, JPEG 2000): without them such pages render blank.
+const pdfjsWasm = join("public", "pdfjs", "wasm");
+mkdirSync(pdfjsWasm, { recursive: true });
+cpSync(join("node_modules", "pdfjs-dist", "wasm"), pdfjsWasm, { recursive: true });

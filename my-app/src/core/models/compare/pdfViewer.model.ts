@@ -45,7 +45,8 @@ export type PdfFrameState = {
   notes: BlTextNote[];
   adding: boolean;
   editingId: string | null;
-  pageScale: number;
+  /** Screen pixels per PDF point of each page as drawn (notes are sized by it). */
+  pageScales: number[];
   exporting: boolean;
 };
 

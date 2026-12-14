@@ -2,10 +2,12 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/server/db";
 import type { AdminRole } from "@/core/models/database";
-import type { AdminUser } from "@/core/models/admin";
+import type { AdminUser, RoleChange } from "@/core/models/admin";
 import { actionLogRepository } from "./actionLog.repository";
 import { LastSuperAdminError } from "@/core/errors/lastSuperAdminError";
 import { SuperAdminRequiredError } from "@/core/errors/superAdminRequiredError";
+import { SelfRoleChangeError } from "@/core/errors/selfRoleChangeError";
+import { RoleLog, type RoleLogRow } from "@/core/services/server/roleLog";
 
 type AdminRow = RowDataPacket & {
   idUser: number;
@@ -81,6 +83,21 @@ export class AdminRepository {
     });
   }
 
+  /** The latest role changes, newest first, each with the name of who made it. */
+  async roleHistory(limit: number): Promise<RoleChange[]> {
+    const [rows] = await pool.query<(RowDataPacket & RoleLogRow)[]>(
+      `SELECT l.Logid, l.empId, l.createdDate, l.action,
+        (SELECT e.emp_name FROM tb_employee_list e WHERE TRIM(CAST(e.fs_id AS CHAR)) = TRIM(CAST(l.empId AS CHAR)) LIMIT 1) AS emp_name
+      FROM tb_action_log l WHERE l.action LIKE ? OR l.action LIKE ?
+      ORDER BY l.createdDate DESC, l.Logid DESC LIMIT ?`,
+      [...RoleLog.patterns, limit],
+    );
+    return rows.flatMap((row) => {
+      const change = RoleLog.read(row);
+      return change ? [change] : [];
+    });
+  }
+
   async upsert(input: { fsId: string; role: AdminRole }, actorId: string): Promise<AdminUser> {
     return this.transaction(async (connection) => {
       const superIds = await this.lockSuperAdmins(connection, actorId);
@@ -92,6 +109,7 @@ export class AdminRepository {
       if (existing?.role === "super_admin" && input.role !== "super_admin" && superIds.length <= 1) {
         throw new LastSuperAdminError();
       }
+      if (existing && existing.fsId === actorId.trim() && existing.role !== input.role) throw new SelfRoleChangeError();
 
       let admin: AdminUser;
       if (existing) {
@@ -110,7 +128,7 @@ export class AdminRepository {
           createdDate: new Date().toISOString().slice(0, 10),
         };
       }
-      await actionLogRepository.create(actorId, `เพิ่ม/แก้ไข admin: ${admin.fsId} (${admin.role})`, connection);
+      await actionLogRepository.create(actorId, RoleLog.set(admin.fsId, admin.role, existing?.role ?? null), connection);
       return admin;
     });
   }
@@ -124,8 +142,9 @@ export class AdminRepository {
       const admin = rows[0] ? this.toAdminUser(rows[0]) : null;
       if (!admin) return null;
       if (admin.role === "super_admin" && superIds.length <= 1) throw new LastSuperAdminError();
+      if (admin.fsId === actorId.trim()) throw new SelfRoleChangeError();
       await connection.execute("DELETE FROM tb_admin WHERE idUser = ?", [idUser]);
-      await actionLogRepository.create(actorId, `ลบ admin: ${admin.fsId} (${admin.role})`, connection);
+      await actionLogRepository.create(actorId, RoleLog.remove(admin.fsId, admin.role), connection);
       return admin;
     });
   }

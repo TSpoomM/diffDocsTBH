@@ -65,7 +65,13 @@ export class Select extends Component<SelectProps> {
       >
         {label ? <Label>{label}</Label> : null}
         <HeroSelect.Trigger>
-          <HeroSelect.Value />
+          {/* The chosen option's label only: its description is for choosing, in the list. */}
+          <HeroSelect.Value>
+            {({ defaultChildren, isPlaceholder, selectedItems }) => {
+              const selected = selectedItems[0] as SelectOption | null | undefined;
+              return isPlaceholder || !selected ? defaultChildren : <span className="truncate">{selected.label}</span>;
+            }}
+          </HeroSelect.Value>
           <HeroSelect.Indicator />
         </HeroSelect.Trigger>
         {description ? <Description>{description}</Description> : null}

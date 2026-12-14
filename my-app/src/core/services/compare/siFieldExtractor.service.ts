@@ -34,13 +34,21 @@ export class SiFieldExtractorService {
     segments.filter(segment => known(segment) && colonLabel(segment)).flatMap(segment => segment.run.spans)
       .forEach(({ item }) => { if (item.fontName) fonts.set(item.fontName, (fonts.get(item.fontName) ?? 0) + 1); });
     const font = [...fonts].sort((a, b) => b[1] - a[1])[0]?.[0];
+    // "TEL :", "FAX :", "EMAIL :" inside a party box are bold like headings (YY.186 notify) but belong to the party.
+    const contact = (segment: Segment) => /^\s*(TEL|PHONE|MOBILE|MOB|FAX|E-?MAIL|ATTN|PIC|CONTACT|TAX ID|USCC)\b/i.test(segment.text);
     const labels = segments.filter(segment => known(segment) ||
-      (font ? segment.run.spans[0].item.fontName === font && colonLabel(segment) : colonLabel(segment)));
+      (!contact(segment) && (font ? segment.run.spans[0].item.fontName === font && colonLabel(segment) : colonLabel(segment))));
     return { segments, labels, rows: this.layout.rows(segments) };
   }
 
   /** Where the value starts when it shares a line with its heading ("B/LS SIGNED : THREE"). */
   private static inlineStart(text: string, alias: string): number {
+    // The alias word by word, with any spacing or punctuation between: "BOOKING NO.PKGG79304700" has the
+    // value glued to the heading. The last word must end there ("NET" does not start "NETT WEIGHT").
+    const words = DocLayoutService.normalize(alias).split(" ").filter(Boolean)
+      .map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const glued = words.length ? text.match(new RegExp(`^\\s*${words.join("[\\s.:\\-/]*")}(?![A-Z0-9])[\\s:.\\-]*`, "i")) : null;
+    if (glued) return glued[0].length;
     const needed = DocLayoutService.normalize(alias).split(" ").length;
     const word = /\S+/g;
     let consumed = 0;
@@ -63,6 +71,29 @@ export class SiFieldExtractorService {
     const start = SiFieldExtractorService.inlineStart(label.text, alias);
     const title = start < label.text.length ? DocLayoutService.slice(label.run, 0, start) : label.run;
     return { ...value, heading: DocLayoutService.locateAll(title) };
+  }
+
+  /**
+   * The value part of a line of the SI: all of it, or what follows the label on a heading line
+   * ("BOOKING NO. BPENC26000587" gives "BPENC26000587"); null for a heading with nothing after it.
+   */
+  valueOf(doc: SiDocument, segment: Segment): TextRun | null {
+    if (!doc.labels.includes(segment)) return segment.run;
+    const field = SI_BL_FIELDS.find(candidate => candidate.si.labels.some(alias =>
+      SiFieldExtractorService.matches(segment, alias, candidate.si.exact)));
+    const alias = field?.si.labels.find(candidate => SiFieldExtractorService.matches(segment, candidate, field.si.exact));
+    // A line in a heading's font that names no known field: only a "TITLE :" before a colon is cut off.
+    if (!alias && !segment.text.includes(":")) return segment.run;
+    const start = SiFieldExtractorService.inlineStart(segment.text, alias ?? segment.text.split(":")[0]);
+    return start < segment.text.length ? DocLayoutService.slice(segment.run, start, segment.text.length) : null;
+  }
+
+  /** The printed label part of a line: "BOOKING NO." of "BOOKING NO. BPENC26000587"; the whole line when it is all title or all value. */
+  titleOf(doc: SiDocument, segment: Segment): string {
+    const value = this.valueOf(doc, segment);
+    if (!value) return segment.text;
+    if (value === segment.run) return segment.text;
+    return segment.text.slice(0, segment.text.length - value.text.length).trim() || segment.text;
   }
 
   private contentAt(doc: SiDocument, label: Segment, alias: string): FieldValue | null {

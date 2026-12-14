@@ -8,6 +8,11 @@ export class AdminService {
     return adminRepository.findAll();
   }
 
+  /** The latest role changes for the role page's history. */
+  history() {
+    return adminRepository.roleHistory(50);
+  }
+
   async save(payload: unknown, actorId: string) {
     if (!payload || typeof payload !== "object") throw new InvalidAdminInputError("ข้อมูลไม่ถูกต้อง");
     const input = payload as Record<string, unknown>;

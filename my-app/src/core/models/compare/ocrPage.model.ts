@@ -8,7 +8,8 @@ export type OcrPageModel = {
   text: string;
   confidence: number;
   lines?: OcrLineModel[];
-  textItems?: { text: string; x: number; y: number; width?: number; height?: number; fontName?: string }[];
+  /** `inkWidth`: the width as drawn when the PDF reports it narrower (see InkWidth); highlights only. */
+  textItems?: { text: string; x: number; y: number; width?: number; height?: number; fontName?: string; inkWidth?: number }[];
 };
 
 export type OcrProgressModel = {

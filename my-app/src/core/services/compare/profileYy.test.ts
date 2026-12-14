@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
+import type { CompareProfile } from "@/core/models/compare/customerProfile.model";
 import type { SiBlStatus } from "@/core/models/compare/siBl.model";
 import { CustomerProfileRules } from "./customerProfile.rules";
 import { SiBlComparerService } from "./siBlComparer.service";
@@ -98,10 +99,31 @@ describe("YY check list on YY.156", () => {
     expect(colour("SI")).toBe(colour("BL"));
   });
 
-  it("does not claim the SI vessel and port for the shipped on board notation (they belong to their own checks)", () => {
+  it("marks the SI vessel and port the notation is built from, so a missing notation still shows something", () => {
     const notation = run(draft1).find(check => check.id === "onboardNotation")!;
     expect(notation.status).toBe("missing");
-    expect(notation.siRects ?? []).toEqual([]);
+    const vessel = run(draft1).find(check => check.id === "vessel")!;
+    const loading = run(draft1).find(check => check.id === "loading")!;
+    expect(notation.siRects?.length).toBeGreaterThanOrEqual(2);
+    expect(notation.siRects).toEqual(expect.arrayContaining([...(vessel.siRects ?? []), ...(loading.siRects ?? [])].slice(0, 1)));
+  });
+
+  it("marks the notation's wording as built by the system, not quoted from the SI", () => {
+    const notation = run(draft1).find(check => check.id === "onboardNotation")!;
+    expect(notation.expected).toMatch(/^SHIPPED ON BOARD BY EVER OATH .* AT PENANG/);
+    expect(notation.expectedFrom).toMatch(/Port of loading/);
+    const phrases = run(draft1).filter(check => check.id.startsWith("phrase-"));
+    expect(phrases.length).toBeGreaterThan(0);
+    expect(phrases.every(check => check.expectedFrom)).toBe(true);
+  });
+
+  it("asks for NET WEIGHT and the on-board notation with no customer rules, because the SI states them", () => {
+    const plain = (bl: unknown) => new SiBlComparerService().compare(structuredClone(si) as OcrPageModel[], structuredClone(bl) as OcrPageModel[]).checks;
+    const status = (bl: unknown, id: string) => plain(bl).find(check => check.id === id);
+    expect(status(draft1, "net")).toMatchObject({ status: "missing", note: expect.stringContaining("SI ระบุค่านี้ไว้") });
+    expect(status(draft1, "onboardNotation")).toMatchObject({ status: "missing", note: expect.stringContaining("ON BOARD") });
+    expect(status(draft2, "net")?.status).toBe("matched");
+    expect(status(draft2, "onboardNotation")?.status).toBe("matched");
   });
 
   it("finds nothing red or amber on the approved draft 2 or the issued OBL", () => {
@@ -111,7 +133,7 @@ describe("YY check list on YY.156", () => {
 });
 
 describe("check methods chosen per heading (YY)", () => {
-  const withProfile = (bl: unknown, change: Partial<typeof profile>) => new SiBlComparerService().compare(
+  const withProfile = (bl: unknown, change: Partial<typeof profile> & Pick<CompareProfile, "ignoreThousands">) => new SiBlComparerService().compare(
     structuredClone(si) as OcrPageModel[], structuredClone(bl) as OcrPageModel[], { ...profile, ...change }).checks;
   const editItem = (json: unknown, from: string, to: string) => {
     const copy = structuredClone(json) as OcrPageModel[];
@@ -134,6 +156,14 @@ describe("check methods chosen per heading (YY)", () => {
     const changed = gross(editItem(draft2, "203,360.000", "203360.000"));
     expect(changed?.status).toBe("conflict");
     expect(changed?.note).toContain("รูปแบบ");
+    // Zeros at the end of the decimals are the same figure (reviewers accept 111,360.00 for 111,360.000).
+    expect(gross(editItem(draft2, "203,360.000", "203,360.00"))?.status).toBe("matched");
+    expect(gross(editItem(draft2, "203,360.000", "203,360"))?.status).toBe("matched");
+    // With the thousands-comma rule ticked the comma may be left out, but other figures still count.
+    expect(withProfile(editItem(draft2, "203,360.000", "203360.000"), { ignoreThousands: true }).find(check => check.id === "gross")?.status)
+      .toBe("matched");
+    expect(withProfile(editItem(draft2, "203,360.000", "203360.500"), { ignoreThousands: true }).find(check => check.id === "gross")?.status)
+      .toBe("conflict");
     // The system's own check (value only) accepts it.
     expect(withProfile(editItem(draft2, "203,360.000", "203360.000"), { methods: {} }).find(check => check.id === "gross")?.status)
       .toBe("matched");
@@ -160,8 +190,9 @@ describe("check methods chosen per heading (YY)", () => {
   it("validates methods against what each check allows", () => {
     expect(() => CustomerProfileRules.parse({ ...profileJson, methods: { gross: "exact" } })).toThrow("gross");
     expect(() => CustomerProfileRules.parse({ ...profileJson, headingRules: [{ title: "REMARKS", method: "exact" }] })).toThrow();
-    // A method for a check that is switched off, and "auto", are not stored.
-    expect(CustomerProfileRules.parse({ ...profileJson, methods: { booking: "manual", shipper: "auto" } }).methods).toEqual({});
+    // "auto" is the default and is not stored; every other method is, "off" included (every check runs unless switched off).
+    expect(CustomerProfileRules.parse({ ...profileJson, methods: { booking: "manual", shipper: "auto", net: "off" } }).methods)
+      .toEqual({ booking: "manual", net: "off" });
   });
 });
 

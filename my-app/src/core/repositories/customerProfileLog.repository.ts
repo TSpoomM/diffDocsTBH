@@ -56,7 +56,9 @@ export class CustomerProfileLogRepository {
   async find(profileId: number | null, limit: number): Promise<CustomerProfileLog[]> {
     const [rows] = await pool.query<LogRow[]>(
       `SELECT l.id, l.profile_id, l.profile_name, l.action, l.changes, l.actor_id, l.created_at,
-         (SELECT e.emp_name FROM tb_employee_list e WHERE TRIM(CAST(e.fs_id AS CHAR)) = TRIM(l.actor_id) LIMIT 1) AS actor_name
+         (SELECT e.emp_name FROM tb_employee_list e
+          -- tb_employee_list is shared with other TBH systems and uses a different collation from this table.
+          WHERE TRIM(CAST(e.fs_id AS CHAR)) COLLATE utf8mb4_unicode_ci = TRIM(l.actor_id) COLLATE utf8mb4_unicode_ci LIMIT 1) AS actor_name
        FROM tb_customer_check_profile_log l
        ${profileId === null ? "" : "WHERE l.profile_id = ?"}
        ORDER BY l.created_at DESC, l.id DESC LIMIT ?`,

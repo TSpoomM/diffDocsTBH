@@ -4,7 +4,7 @@ import Image from "next/image";
 import { Eye, EyeOff } from "lucide-react";
 import { Component, type FormEvent } from "react";
 
-import { Button, Card, Input, Toast } from "@/components/ui";
+import { Button, Card, Form, Input, Spinner, Toast } from "@/components/ui";
 import { ApiError } from "@/core/services/client/http.service";
 import { basePathService } from "@/core/services/client/basePath.service";
 import { loginApiService } from "@/core/services/client/login-api.service";
@@ -39,7 +39,7 @@ export default class LoginPage extends Component<object, LoginPageState> {
     this.setState({ isSubmitting: true });
     try {
       await loginApiService.login(userInv.trim(), password);
-      window.location.assign(basePathService.withBasePath("/"));
+      window.location.assign(basePathService.withBasePath("/compare"));
     } catch (cause) {
       this.setState({ isSubmitting: false });
       // Here 401 means the username or password is wrong, not an expired session.
@@ -86,7 +86,7 @@ export default class LoginPage extends Component<object, LoginPageState> {
           className="relative !rounded-xl !border-separator !bg-surface p-6 shadow-[0_1px_2px_rgb(24_24_27/0.04),0_8px_24px_-12px_rgb(24_24_27/0.12)]"
           contentClassName="!p-0"
         >
-        <form
+        <Form
           className="grid gap-4"
           onSubmit={this.handleSubmit}
         >
@@ -147,13 +147,13 @@ export default class LoginPage extends Component<object, LoginPageState> {
 
           <Button
             className="mt-2 !h-10 w-full font-medium"
-            isDisabled={isSubmitting}
+            isPending={isSubmitting}
             type="submit"
             variant="primary"
           >
-            {isSubmitting ? "กำลังเข้าสู่ระบบ..." : "เข้าสู่ระบบ"}
+            {isSubmitting ? <><Spinner size="sm" /> กำลังเข้าสู่ระบบ...</> : "เข้าสู่ระบบ"}
           </Button>
-        </form>
+        </Form>
         </Card>
         </div>
       </main>

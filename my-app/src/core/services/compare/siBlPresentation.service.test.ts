@@ -55,6 +55,19 @@ describe("SI/BL presentation services", () => {
     expect(highlights[1].rect.y).toBe(0.25);
   });
 
+  it("keeps changed words on the end of one line and the start of the next as two marks, not one box over both lines", () => {
+    const end = { x: 0.3, y: 0.2, width: 0.12, height: 0.012 };
+    const start = { x: 0.05, y: 0.214, width: 0.15, height: 0.012 };
+    const marks = new SiBlHighlightService().forSide([{ id: "notify", label: "Notify", expected: "A", actual: "B", status: "conflict",
+      siPage: 1, blPage: 1, siRects: [end, start], siFieldRects: [{ x: 0.05, y: 0.2, width: 0.37, height: 0.012 }, { ...start, width: 0.3 }] }], "SI");
+    expect(marks.filter(item => !item.kind).map(item => item.rect)).toEqual([end, start]);
+    // The value's outline is still one box.
+    expect(marks.filter(item => item.kind === "field")).toHaveLength(1);
+    // Lines one under the other stay one mark each, as a highlighter marks them; words on one line join.
+    expect(SiBlHighlightService.mergeAdjacent([{ ...start, width: 0.37 }, { x: 0.05, y: 0.2, width: 0.37, height: 0.012 }], true)).toHaveLength(2);
+    expect(SiBlHighlightService.mergeAdjacent([start, { ...start, x: 0.205 }], true)).toHaveLength(1);
+  });
+
   it("groups SI checks under their column heading while retaining each check target", () => {
     const service = new SiBlHighlightService();
     const highlights = service.forSide([

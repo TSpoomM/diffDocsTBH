@@ -26,7 +26,7 @@ describe("SI to BL comparison (BL is the reference)", () => {
       shipper: "matched", consignee: "matched", notify: "matched", receipt: "matched", loading: "matched",
       vessel: "matched", discharge: "matched", delivery: "matched", freight: "matched", onboard: "review",
       originals: "matched", booking: "matched", packages: "matched", gross: "matched", net: "matched",
-      onboardNotation: "matched", marks: "review", description: "matched",
+      onboardNotation: "matched", marks: "review", measurement: "matched", description: "matched",
       vesselConsistency: "matched", containerNumbers: "matched", containerTotals: "matched",
     });
   });
@@ -67,6 +67,14 @@ describe("SI to BL comparison (BL is the reference)", () => {
 
   it("compares numbers by value, so 6,400 is not found inside 206400", () => {
     expect(find(edit(siXn214, "206,400.000", "6,400.000"), pages(blOne), "gross")?.status).toBe("conflict");
+  });
+
+  it("marks only the SI value the shipped-on-board line got wrong, and says it is the SI's vessel", () => {
+    const wrongVessel = find(edit(siXn214, "SINAR BINTAN V.925S", "SINAR BINTAN V.926S"), pages(blOne), "onboardNotation");
+    const right = find(pages(siXn214), pages(blOne), "onboardNotation");
+    expect(wrongVessel).toMatchObject({ status: "conflict", siLabel: "Shipped on board notation ← Vessel ใน SI" });
+    expect(right?.siLabel).toBe("Shipped on board notation ← Vessel / Port of loading ใน SI");
+    expect(wrongVessel!.siRects!.length).toBeLessThan(right!.siRects!.length);
   });
 
   it("does not treat a different vessel or voyage as equal", () => {

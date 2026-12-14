@@ -7,7 +7,7 @@ import { Alert as HeroAlert } from "@heroui/react";
 export type AlertProps = {
   children: ReactNode;
   className?: string;
-  status?: "danger" | "success" | "info";
+  status?: "danger" | "success" | "warning" | "info";
 };
 
 export class Alert extends Component<AlertProps> {
@@ -16,6 +16,7 @@ export class Alert extends Component<AlertProps> {
     const tone = {
       danger: "border-danger bg-danger-soft text-danger",
       success: "border-success bg-success-soft text-success",
+      warning: "border-warning bg-warning-soft text-warning",
       info: "border-separator bg-surface-secondary text-foreground",
     }[status];
 

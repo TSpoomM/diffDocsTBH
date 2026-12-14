@@ -27,6 +27,26 @@ function inkOnly(data) {
   return true;
 }
 
+/** Same rule as OcrImage.termsPage: 200+ lines of print on the page means the carrier's terms and conditions, not read. */
+function termsPage(data, width, height) {
+  let lines = 0;
+  for (const [x0, x1] of [[0, width >> 1], [width >> 1, width]]) {
+    let inBand = false;
+    let bandStart = 0;
+    for (let y = 0; y < height; y++) {
+      let ink = 0;
+      for (let x = x0; x < x1; x++) {
+        const i = (y * width + x) * 4;
+        if (data[i] < 128 && data[i + 1] < 128 && data[i + 2] < 128) ink++;
+      }
+      const on = ink > 2 && ink < (x1 - x0) * 0.6;
+      if (on && !inBand) { inBand = true; bandStart = y; }
+      if (!on && inBand) { inBand = false; if (y - bandStart >= 2) lines++; }
+    }
+  }
+  return lines >= 200;
+}
+
 /** Same rule as OcrNoise.keep: drop runs of unsure words set apart on a line (stamps, signatures, watermarks). */
 function keepTyped(words, pageWidth) {
   const runs = [];
@@ -51,6 +71,10 @@ if (mode === "--ocr") {
     await page.render({ canvasContext: context, viewport }).promise;
     const image = context.getImageData(0, 0, canvas.width, canvas.height);
     if (inkOnly(image.data)) context.putImageData(image, 0, 0);
+    if (termsPage(image.data, canvas.width, canvas.height)) {
+      pages.push({ page: n, text: "", confidence: 0, textItems: [] });
+      continue;
+    }
     const { data } = await worker.recognize(await canvas.encode("png"), {}, { blocks: true });
     const rect = (b) => ({ x: round(b.x0 / canvas.width), y: round(b.y0 / canvas.height),
       width: round((b.x1 - b.x0) / canvas.width), height: round((b.y1 - b.y0) / canvas.height) });
