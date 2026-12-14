@@ -56,4 +56,17 @@ describe("OcrImage.eraseRules", () => {
     expect(isInk(1, 15)).toBe(false);
     expect(isInk(12, 10)).toBe(true);
   });
+
+  it("erases specks of a dotted background, and keeps a letter's stroke", async () => {
+    const { OcrImage } = await import("./ocrImage");
+    const width = 40, height = 20;
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    const ink = (x: number, y: number) => data.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    for (let x = 0; x < width; x += 4) for (let y = 0; y < height; y += 4) ink(x, y); // dots of one pixel
+    for (let y = 5; y < 15; y++) { ink(21, y); ink(22, y); } // a stroke of 20 pixels
+    OcrImage.despeckle(data, width, height);
+    const isInk = (x: number, y: number) => data[(y * width + x) * 4] === 0;
+    expect(isInk(0, 0)).toBe(false);
+    expect(isInk(21, 10)).toBe(true);
+  });
 });

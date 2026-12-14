@@ -26,6 +26,11 @@ export class BlFieldExtractorService {
    * "GROSS WEIGHT:" (value on the next line) is not a heading: printed box titles carry
    * neither figures after the title nor a trailing colon.
    */
+  /** A box title the reader knows by its words (not by its font): "VESSEL", "PORT OF LOADING". */
+  static isPrintedTitle(segment: Segment): boolean {
+    return BlFieldExtractorService.isAliasHeading(segment.text);
+  }
+
   private static isAliasHeading(text: string): boolean {
     if (/:\s*$/.test(text) || BL_NOT_HEADINGS.some(pattern => pattern.test(text.trim()))) return false;
     // A line closing a bracket it never opened ends a wrapped sentence, not a box title (MAERSK's
@@ -329,8 +334,31 @@ export class BlFieldExtractorService {
   private fromSiValue(doc: BlDocument, siValue: string): BlFieldValue[] {
     const needle = siValue.toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (needle.length < 6) return [];
-    const segment = doc.segments.find(candidate => candidate.text.toUpperCase().replace(/[^A-Z0-9]/g, "").includes(needle));
-    return segment ? [{ run: segment.run, page: segment.page, located: DocLayoutService.locateAll(segment.run) }] : [];
+    const plain = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const segment = doc.segments.find(candidate => plain(candidate.text).includes(needle));
+    if (segment) return [{ run: segment.run, page: segment.page, located: DocLayoutService.locateAll(segment.run) }];
+    // A value typed over several lines (a shipper's name and address) on a BL that prints no box titles
+    // (INTERASIA's form is a picture): the first line that starts the SI's value, and the lines straight
+    // under it in the same column while they continue it.
+    for (const first of doc.segments) {
+      const start = plain(first.text);
+      if (start.length < 6 || !needle.startsWith(start)) continue;
+      const block = [first];
+      let read = start;
+      for (let last = first; read.length < needle.length;) {
+        const height = last.bottom - last.y;
+        const next = doc.segments.find(candidate => candidate.page === last.page && Math.abs(candidate.x - first.x) < 0.01 &&
+          candidate.y > last.y && candidate.y - last.bottom < height * 1.5 && needle.startsWith(read + plain(candidate.text)));
+        if (!next) break;
+        block.push(next);
+        read += plain(next.text);
+        last = next;
+      }
+      if (block.length < 2) continue;
+      const run = DocLayoutService.joinRuns(block.map(entry => entry.run));
+      return [{ run, page: first.page, located: DocLayoutService.locateAll(run) }];
+    }
+    return [];
   }
 
   /** The BL's value for a field, or a pointer to its empty box, or null when the BL has no such box. */

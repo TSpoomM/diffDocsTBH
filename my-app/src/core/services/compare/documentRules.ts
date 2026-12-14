@@ -39,8 +39,9 @@ const PRESETS: DocumentRule[] = [
     source: "preset", defaultOn: true, rule: { ignorePunctuationSpace: true } },
   { id: "ignore-thousands", label: "ไม่นับคอมม่าหลักพันในตัวเลขที่ต้องเขียนเหมือน SI", hint: "เช่น 203360.000 กับ 203,360.000 ถือว่าเหมือนกัน (เปิดเมื่อสายเรือ / ลูกค้ายอมรับ)",
     source: "preset", defaultOn: false, rule: { ignoreThousands: true } },
+  // DAHNAY writes "21 FREE DAYS AT DESTINATION" and "DEMURAGE" (one R): free days all the same.
   { id: "free-days", label: "ให้คนเช็ก free days", hint: "ระบบชี้บรรทัด DEMURRAGE / DETENTION ให้ คนยืนยันตัวเลข",
-    source: "preset", defaultOn: true, rule: { checklist: [{ title: "free days (demurrage / detention)", keywords: ["DEMURRAGE", "DETENTION"] }] } },
+    source: "preset", defaultOn: true, rule: { checklist: [{ title: "free days (demurrage / detention)", keywords: ["DEMURRAGE", "DETENTION", "DEMURAGE", "FREE DAYS", "DAYS FREE", "FREE TIME"] }] } },
   { id: "agent", label: "ให้คนเช็ก agent ปลายทาง", hint: "ระบบชี้คำ AGENCY / AGENT / DESTINATION OFFICE / APPLY TO ใน BL ให้",
     // OOCL prints the agent at destination as "DESTINATION OFFICE ADDRESS:", CANVAS as "FOR DELIVERY OF GOODS PLEASE APPLY TO:".
     source: "preset", defaultOn: true, rule: { checklist: [{ title: "agent ปลายทาง",

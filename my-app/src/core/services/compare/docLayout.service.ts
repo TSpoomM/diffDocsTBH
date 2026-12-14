@@ -9,7 +9,8 @@ import type { LayoutItem, Located, Segment, TextRun } from "@/core/models/compar
 export class DocLayoutService {
   /** Normalizes a heading for alias matching: "(14) Ocean Vessel/Voyage No." -> "OCEAN VESSEL VOYAGE NO". */
   static normalize(text: string): string {
-    return text.toUpperCase().replace(/^\s*[([]?\d{1,2}[)\]]\s*/, "")
+    // A box's number before its title: "(2) Shipper", "2) Shipper", and COSCO's "1. Shipper" (not "1.5").
+    return text.toUpperCase().replace(/^\s*(?:[([]?\d{1,2}[)\]]|\d{1,2}\.(?!\d))\s*/, "")
       .replace(/[^A-Z0-9]+/g, " ").trim();
   }
 
@@ -17,7 +18,8 @@ export class DocLayoutService {
   static startsWithAlias(text: string, alias: string): boolean {
     const value = DocLayoutService.normalize(text);
     const key = DocLayoutService.normalize(alias);
-    return value === key || value.startsWith(`${key} `);
+    // "SHIPPER'S PACK LOAD COUNT & SEAL" is a clause about the shipper, not the Shipper box's title.
+    return value === key || (value.startsWith(`${key} `) && !value.startsWith(`${key} S `));
   }
 
   static rect(item: LayoutItem): PageRect {

@@ -38,6 +38,11 @@ class ComparePage extends Component<object, ComparePageState> {
   /** The text of the two files last compared: changing a rule reruns the checks on it, without reading the PDFs again. */
   private pages: SiBlPages | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Settles once the taught forms are loaded (or failed to): a sample opened from the samples page waits for
+   * it, so a scanned BL's boxes are read with its carrier's template from the first comparison.
+   */
+  private formsLoaded: Promise<unknown> = Promise.resolve();
 
   state: ComparePageState = {
     rules: DocumentRules.presets(),
@@ -77,8 +82,8 @@ class ComparePage extends Component<object, ComparePageState> {
     spellingWordApiService.list().then(spellingWords => this.setState({ spellingWords })).catch(error =>
       Toast.warning("โหลดคำศัพท์ที่เพิ่มไว้ไม่ได้ ระบบใช้คำศัพท์ของระบบไปก่อน", { description: error instanceof Error ? error.message : undefined }));
     // Without the taught forms the reader still knows the carriers it was built for.
-    blFormApiService.list().then(blForms => this.setState({ blForms }, this.refresh)).catch(error =>
-      Toast.warning("โหลดแม่แบบสายเรือที่สอนไว้ไม่ได้", { description: error instanceof Error ? error.message : undefined }));
+    this.formsLoaded = this.loadForms(true);
+    window.addEventListener("focus", this.formsChangedElsewhere);
     // Without the rule sets every comparison starts from the general rules, as before they existed.
     ruleSetApiService.list().then(ruleSets => this.setState({ ruleSets }, () => this.applyRuleSets())).catch(error =>
       Toast.warning("โหลดกฎประจำของสายเรือ / ลูกค้าไม่ได้ ใช้กฎทั่วไปไปก่อน", { description: error instanceof Error ? error.message : undefined }));
@@ -105,6 +110,25 @@ class ComparePage extends Component<object, ComparePageState> {
       then?.();
     });
   }
+
+  /**
+   * The taught forms as saved now. Loaded when the page opens, again before every comparison, and when the
+   * person comes back to this tab: a template changed on the forms page (or in another tab) is used at once.
+   * The results on screen follow when the forms changed; a failed reload keeps the forms already loaded.
+   */
+  private loadForms = async (warn = false) => {
+    try {
+      const blForms = await blFormApiService.list();
+      const changed = JSON.stringify(blForms) !== JSON.stringify(this.state.blForms);
+      if (changed) await new Promise<void>(resolve => this.setState({ blForms }, () => { this.refresh(); resolve(); }));
+    } catch (error) {
+      if (warn) Toast.warning("โหลดแม่แบบสายเรือที่สอนไว้ไม่ได้", { description: error instanceof Error ? error.message : undefined });
+    }
+  };
+
+  private formsChangedElsewhere = () => {
+    if (!this.state.isBusy) void this.loadForms();
+  };
 
   /** New files: the rule sets pick their rules again. */
   private static readonly FRESH_RULES = { rulesTouched: false, appliedSets: [] };
@@ -153,6 +177,7 @@ class ComparePage extends Component<object, ComparePageState> {
       this.pages = null;
       // The SI's own rules (the STR marks) are suggested before the checks run, as when files are dropped.
       await this.scanSi(mainFile);
+      await this.formsLoaded;
       this.setState({ mainFile, otherFile, isBusy: false, status: "", siBlResult: null, comparedNames: { main: "", other: "" },
         ...ComparePage.FRESH_RULES },
         () => void this.run());
@@ -297,6 +322,7 @@ class ComparePage extends Component<object, ComparePageState> {
   };
 
   componentWillUnmount() {
+    window.removeEventListener("focus", this.formsChangedElsewhere);
     this.scanToken++;
     if (this.sessionTimer) clearInterval(this.sessionTimer);
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
@@ -366,6 +392,8 @@ class ComparePage extends Component<object, ComparePageState> {
     }, 5 * 60 * 1000);
 
     try {
+      // A template saved since the page opened (forms page, another tab) is the one used.
+      await this.loadForms();
       const pages = await this.service.readSiBl(mainFile, otherFile, (status) => this.setState({ status }), this.state.blForms);
       this.pages = pages;
       // The carrier's and the customer's rule sets are ticked before the first result, so it already follows them.

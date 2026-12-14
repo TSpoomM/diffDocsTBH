@@ -2,7 +2,7 @@
 
 import { Component } from "react";
 import { Check, CircleCheck, CircleX, Plus, Settings2, Sparkles, SquareDashedMousePointer, Trash2, TriangleAlert, X } from "lucide-react";
-import { MAX_MORE_BOXES, type BlFormModel, type RegionRule, type RegionRuleKind, type RegionSide, type TaughtBlForm, type TemplateRegion,
+import { MAX_MORE_BOXES, type BlFormModel, type RegionRule, type RegionSide, type TaughtBlForm, type TemplateRegion,
   type TemplateSample, type TextIgnore } from "@/core/models/compare/blForm.model";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import type { BoxRect } from "@/core/models/compare/siBlField.model";
@@ -16,7 +16,7 @@ import { TemplateDraft } from "@/core/services/compare/templateDraft";
 import { CompareService } from "@/core/services/compare/compare.service";
 import { OcrBoxes } from "@/core/services/compare/ocrBoxes";
 import { TemplateBoxes } from "@/core/services/compare/templateBoxes";
-import { REGION_RULES, TemplateRules } from "@/core/services/compare/templateRules";
+import { COMPARE_AS, RULE_CHOICES, TemplateRules, type CompareAs, type RuleChoice } from "@/core/services/compare/templateRules";
 
 type CarrierTemplateEditorProps = {
   siFile: File;
@@ -45,6 +45,8 @@ type CarrierTemplateEditorState = {
   saving: boolean;
   /** A box on a scanned page being read again on its own (see OcrBoxes). */
   rereading: boolean;
+  /** "+ เพิ่มส่วน" pressed: the next box dragged on this side is another section of the region, not its first box. */
+  addingTo: { regionId: string; side: "si" | "bl" } | null;
 };
 
 /** Names offered for a new region; any other name can be typed. */
@@ -102,7 +104,7 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
       keywordsText: (form?.keywords.length ? form.keywords : carrier && BlForms.isBuiltIn(carrier) ? [] : BlForms.suggestKeywords(props.pages.bl)).join("\n"),
       siKeywordsText: (form?.siKeywords ?? (form && "id" in form ? [] : BlForms.suggestSiKeywords(props.pages.si))).join("\n"),
       regions, activeId, siPage: active?.si?.page ?? 1, blPage: active?.bl?.page ?? 1,
-      previews: Object.fromEntries(regions.map(region => [region.id, this.service.preview(region)])), saving: false, rereading: false,
+      previews: Object.fromEntries(regions.map(region => [region.id, this.service.preview(region)])), saving: false, rereading: false, addingTo: null,
     };
   }
 
@@ -153,36 +155,35 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
   private remove(id: string) {
     this.setState(({ regions, activeId }) => {
       const next = regions.filter(region => region.id !== id);
-      return { regions: next, activeId: activeId === id ? next[next.length - 1]?.id ?? null : activeId };
+      return { regions: next, activeId: activeId === id ? next[next.length - 1]?.id ?? null : activeId, addingTo: null };
     });
   }
 
   /** Chooses a region and turns both documents to the pages its boxes are on. */
   private choose(id: string) {
     const region = this.state.regions.find(entry => entry.id === id);
-    this.setState(({ siPage, blPage }) => ({ activeId: id, siPage: region?.si?.page ?? siPage, blPage: region?.bl?.page ?? blPage }));
+    this.setState(({ siPage, blPage, addingTo }) => ({ activeId: id, siPage: region?.si?.page ?? siPage, blPage: region?.bl?.page ?? blPage,
+      addingTo: addingTo?.regionId === id ? addingTo : null }));
   }
 
   /**
-   * A box dragged on a document. On a page after the side's first box it is where the value carries on (a
-   * description over two pages), one box a page; elsewhere it is the first box, and continuation boxes not
-   * after it are dropped.
+   * A box dragged on a document: the region's first box on that side (a new drag replaces it), or after
+   * "+ เพิ่มส่วน" another section of its value, on any page (the rest of a description on the next page, the
+   * same heading's text printed elsewhere). Sections are read with the first box, in reading order.
    */
-  private draw(side: "si" | "bl", rect: BoxRect) {
-    const { activeId, siPage, blPage, regions } = this.state;
+  private draw(side: "si" | "bl", rect: BoxRect, page: number) {
+    const { activeId, regions, addingTo } = this.state;
     const region = regions.find(entry => entry.id === activeId);
     if (!region) return;
-    const box: RegionSide = { ...rect, page: side === "si" ? siPage : blPage };
+    const box: RegionSide = { ...rect, page };
     const key = side === "si" ? "siMore" : "blMore";
-    const first = region[side];
     const more = region[key] ?? [];
-    if (first && box.page > first.page) {
-      const others = more.filter(entry => entry.page !== box.page);
-      if (others.length >= MAX_MORE_BOXES) return void Toast.warning(`กรอบต่อหน้ามีได้ไม่เกิน ${MAX_MORE_BOXES} หน้า`);
-      this.update(region.id, entry => ({ ...entry, [key]: [...others, box].sort((a, b) => a.page - b.page) }));
+    if (region[side] && addingTo?.regionId === region.id && addingTo.side === side) {
+      if (more.length >= MAX_MORE_BOXES) return void Toast.warning(`ส่วนเพิ่มมีได้ไม่เกิน ${MAX_MORE_BOXES} ส่วน`);
+      this.setState({ addingTo: null });
+      this.update(region.id, entry => ({ ...entry, [key]: [...more, box] }));
     } else {
-      const kept = more.filter(entry => entry.page > box.page);
-      this.update(region.id, entry => ({ ...entry, [side]: box, [key]: kept.length ? kept : undefined }));
+      this.update(region.id, entry => ({ ...entry, [side]: box }));
     }
     void this.reread(side, box);
   }
@@ -207,6 +208,11 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
     } finally {
       this.setState({ rereading: false });
     }
+  }
+
+  /** A new name, and comparing rules that read the way the old name suggested read the way the new one does. */
+  private rename(id: string, label: string) {
+    this.update(id, region => ({ ...region, label, rules: TemplateRules.relabel(region.rules, region.label, label) }));
   }
 
   private setRule(id: string, index: number, rule: RegionRule) {
@@ -260,14 +266,16 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
     const fits = TemplateRules.fits(rule.kind, region);
     const needs = TemplateRules.rule(rule.kind).needs;
     const verdict = fits ? this.verdict(region, index) : null;
-    const options = (rule.kind === "same" || rule.kind === "contains" || rule.kind === "number" || rule.kind === "date"
-      || rule.kind === "mustHave" || rule.kind === "mustNotHave");
+    const compareAs = TemplateRules.compareAs(rule);
+    const options = compareAs !== null || rule.kind === "mustHave" || rule.kind === "mustNotHave";
     return <li key={index} className="grid gap-2 rounded-lg border border-separator bg-surface p-2">
       <div className="flex items-center gap-1.5">
         <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-full bg-default text-[11px] font-semibold text-muted">{index + 1}</span>
-        <Select aria-label={`กฎข้อ ${index + 1} ของ ${region.label || "กรอบนี้"}`} className="min-w-0 flex-1" value={rule.kind}
-          options={REGION_RULES.map(entry => ({ id: entry.kind, label: entry.label, textValue: entry.label, description: entry.description }))}
-          onSelectionChange={kind => { if (kind) this.setRule(region.id, index, TemplateRules.rule(kind as RegionRuleKind).start()); }} />
+        <Select aria-label={`กฎข้อ ${index + 1} ของ ${region.label || "กรอบนี้"}`} className="min-w-0 flex-1" value={TemplateRules.choiceOf(rule)}
+          options={RULE_CHOICES.map(entry => ({ id: entry.choice, label: entry.label, textValue: entry.label, description: entry.description }))}
+          onSelectionChange={choice => {
+            if (choice && choice !== TemplateRules.choiceOf(rule)) this.setRule(region.id, index, TemplateRules.startChoice(choice as RuleChoice, region.label));
+          }} />
         {verdict && <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${verdict.look.className}`}
           title="ผลกับคู่ตัวอย่างนี้">{verdict.look.text}</span>}
         <Button size="sm" variant="ghost" isIconOnly aria-label={`ลบกฎข้อ ${index + 1}`} className="shrink-0"
@@ -275,10 +283,16 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
           <X size={14} aria-hidden="true" /></Button>
       </div>
       {options && <div className="grid gap-1 pl-6.5">
+        {compareAs && <Select aria-label="เทียบเป็น" className="w-full" value={compareAs}
+          options={COMPARE_AS.map(entry => ({ id: entry.as, label: `เทียบเป็น${entry.label}`, textValue: entry.label }))}
+          onSelectionChange={as => { if (as && as !== compareAs) this.setRule(region.id, index, TemplateRules.compareRule(as as CompareAs, rule)); }} />}
         {(rule.kind === "same" || rule.kind === "contains") && <div className="flex flex-wrap gap-x-3 gap-y-1">
           {IGNORE_LABELS.map(([key, label]) => <Checkbox key={key} isSelected={Boolean(rule.ignore[key])}
             onChange={on => this.setRule(region.id, index, { ...rule, ignore: { ...rule.ignore, [key]: on || undefined } })}>
             <span className="text-xs">{label}</span></Checkbox>)}
+          <Checkbox isSelected={rule.kind === "contains"}
+            onChange={on => this.setRule(region.id, index, { kind: on ? "contains" : "same", ignore: rule.ignore })}>
+            <span className="text-xs">BL มีข้อความเพิ่มได้ (เช่น TAX ID / TEL ต่อท้าย)</span></Checkbox>
         </div>}
         {(rule.kind === "number" || rule.kind === "date") && <Checkbox isSelected={rule.sameFormat}
           onChange={on => this.setRule(region.id, index, { ...rule, sameFormat: on })}>
@@ -301,7 +315,7 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
     const read = side === "si" ? preview?.si : preview?.bl;
     const key = side === "si" ? "siMore" : "blMore";
     const more = region[key] ?? [];
-    const pageCount = this.pages[side].length;
+    const adding = this.state.addingTo?.regionId === region.id && this.state.addingTo.side === side;
     if (!box) {
       return <div className="grid min-h-20 place-items-center gap-1 rounded-lg border border-dashed border-separator p-2 text-center text-xs text-muted">
         <SquareDashedMousePointer size={18} aria-hidden="true" />
@@ -311,7 +325,7 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
     return <div className="grid content-start gap-1 rounded-lg bg-surface-secondary p-2">
       <span className="flex items-center gap-1 text-[11px] font-semibold text-muted">
         <Check size={12} aria-hidden="true" className="text-green-600" />
-        <span className="flex-1">{name} · หน้า {[box.page, ...more.map(entry => entry.page)].join(" + ")}</span>
+        <span className="flex-1">{name} · {more.length ? `${more.length + 1} ส่วน · ` : ""}หน้า {[...new Set([box, ...more].map(entry => entry.page))].sort((a, b) => a - b).join(", ")}</span>
         <Button size="sm" variant="ghost" isIconOnly className="-my-1 size-6 min-w-0" aria-label={`เอากรอบ ${name} ออกทั้งหมด`}
           onPress={() => this.update(region.id, entry => ({ ...entry, [side]: undefined, [key]: undefined }))}><X size={12} aria-hidden="true" /></Button>
       </span>
@@ -320,18 +334,22 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
         {read || "ไม่มีตัวหนังสือในกรอบ ลากใหม่ให้คลุมตัวหนังสือ"}
       </span>
       {more.length > 0 && <span className="flex flex-wrap gap-1">
-        {more.map(entry => <span key={entry.page} className="inline-flex items-center gap-0.5 rounded-md bg-surface py-0.5 pl-1.5 text-[11px]">
-          ต่อหน้า {entry.page}
-          <Button size="sm" variant="ghost" isIconOnly className="-my-1 size-5 min-w-0" aria-label={`เอากรอบ ${name} หน้า ${entry.page} ออก`}
+        {more.map((entry, at) => <span key={at} className="inline-flex items-center gap-0.5 rounded-md bg-surface py-0.5 pl-1.5 text-[11px]">
+          ส่วนเพิ่ม {at + 1} · หน้า {entry.page}
+          <Button size="sm" variant="ghost" isIconOnly className="-my-1 size-5 min-w-0" aria-label={`เอาส่วนเพิ่ม ${at + 1} ของ ${name} ออก`}
             onPress={() => this.update(region.id, current => {
-              const rest = (current[key] ?? []).filter(other => other.page !== entry.page);
+              const rest = (current[key] ?? []).filter((_, index) => index !== at);
               return { ...current, [key]: rest.length ? rest : undefined };
             })}><X size={11} aria-hidden="true" /></Button>
         </span>)}
       </span>}
-      {pageCount > box.page && more.length < MAX_MORE_BOXES && <span className="text-[11px] text-muted">
-        ค่ายาวต่อหน้าถัดไป? เปิดหน้านั้นใน {name} แล้วลากคลุมส่วนที่ต่อ
-      </span>}
+      {adding ? <span className="flex items-center gap-1 rounded-md bg-accent-soft px-1.5 py-1 text-[11px] text-foreground" aria-live="polite">
+        <SquareDashedMousePointer size={12} aria-hidden="true" className="shrink-0" />
+        <span className="flex-1">ลากบน {name} ทางขวา ตรงข้อความส่วนที่เพิ่ม (หน้าไหนก็ได้)</span>
+        <Button size="sm" variant="ghost" className="-my-1 h-6 px-1.5 text-[11px]" onPress={() => this.setState({ addingTo: null })}>ยกเลิก</Button>
+      </span> : <Button size="sm" variant="ghost" className="h-6 justify-self-start px-1.5 text-[11px]" isDisabled={more.length >= MAX_MORE_BOXES}
+        aria-label={`เพิ่มส่วนของ ${name}`} onPress={() => this.setState({ addingTo: { regionId: region.id, side } })}>
+        <Plus size={12} aria-hidden="true" />เพิ่มส่วน <span className="text-muted">(ข้อความหัวข้อนี้อยู่หลายที่)</span></Button>}
     </div>;
   }
 
@@ -341,17 +359,17 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
         <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-md text-xs font-bold text-white"
           style={{ backgroundColor: this.color(region.id) }}>{index + 1}</span>
         <Input aria-label={`ชื่อกรอบที่ ${index + 1}`} className="min-w-0 flex-1" value={region.label} placeholder="ตั้งชื่อกรอบ เช่น Notify party"
-          onChange={(label: string) => this.update(region.id, entry => ({ ...entry, label }))} />
+          onChange={(label: string) => this.rename(region.id, label)} />
         <Button size="sm" variant="ghost" isIconOnly aria-label={`ลบกรอบ ${region.label || index + 1}`} onPress={() => this.remove(region.id)}>
           <Trash2 size={15} aria-hidden="true" /></Button>
       </div>
       {!region.label.trim() && <div className="flex flex-wrap items-center gap-1 pl-9">
         {COMMON_NAMES.map(name => <button key={name} type="button"
           className="rounded-full border border-separator px-2 py-0.5 text-[11px] text-muted hover:border-accent hover:text-foreground"
-          onClick={() => this.update(region.id, entry => ({ ...entry, label: name }))}>{name}</button>)}
+          onClick={() => this.rename(region.id, name)}>{name}</button>)}
         <Select aria-label="ชื่ออื่น" placeholder="ชื่ออื่น…" className="w-32"
           options={QUICK_NAMES.slice(COMMON_NAMES.length).map(name => ({ id: name, label: name, textValue: name }))}
-          onSelectionChange={label => { if (label) this.update(region.id, entry => ({ ...entry, label })); }} />
+          onSelectionChange={label => { if (label) this.rename(region.id, String(label)); }} />
       </div>}
     </div>;
   }
@@ -398,7 +416,7 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
         <ol className="grid gap-1.5">{region.rules.map((rule, at) => this.renderRule(region, rule, at))}</ol>
         <Button size="sm" variant="ghost" className="justify-self-start" isDisabled={region.rules.length >= 10}
           onPress={() => this.update(region.id, entry => ({ ...entry, rules: [...entry.rules,
-            TemplateRules.rule(entry.si && entry.bl ? "same" : "mustHave").start()] }))}>
+            TemplateRules.startChoice(entry.si && entry.bl ? "compare" : "mustHave", entry.label)] }))}>
           <Plus size={14} aria-hidden="true" />เพิ่มกฎ</Button>
       </div>
     </li>;
@@ -449,20 +467,19 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
 
   private boxes(side: "si" | "bl"): CanvasBox[] {
     const { regions, activeId } = this.state;
-    const page = side === "si" ? this.state.siPage : this.state.blPage;
-    // One box a page per region: the first, or where its value carries on ("ต่อ").
-    return regions.flatMap((region, index) => {
-      const box = TemplateBoxes.sideBoxes(region, side).find(entry => entry.page === page);
-      const carried = box && box !== region[side];
-      return box ? [{ key: region.id, number: index + 1, color: this.color(region.id), rect: box, active: region.id === activeId,
-        label: `${index + 1}. ${region.label || "(ยังไม่ตั้งชื่อ)"}${carried ? " (ต่อ)" : ""}` }] : [];
-    });
+    // Every page's boxes: a region's first box and its other sections ("ส่วน 2").
+    return regions.flatMap((region, index) => TemplateBoxes.sideBoxes(region, side).map((box, at, all) => ({
+      id: `${region.id}:${at}`, key: region.id, number: index + 1, color: this.color(region.id), page: box.page, rect: box,
+      active: region.id === activeId,
+      label: `${index + 1}. ${region.label || "(ยังไม่ตั้งชื่อ)"}${all.length > 1 ? ` (ส่วน ${at + 1})` : ""}` })));
   }
 
   render() {
     const { regions, activeId, siPage, blPage, saving } = this.state;
     const active = regions.find(region => region.id === activeId);
     const drawing = active ? active.label || `กรอบที่ ${regions.indexOf(active) + 1}` : null;
+    const drawingOn = (side: "si" | "bl") => drawing && this.state.addingTo?.regionId === activeId && this.state.addingTo?.side === side
+      ? `${drawing} · ส่วนเพิ่ม` : drawing;
     const problems = this.problems();
     return <div className="grid min-h-0 gap-4 lg:grid-cols-[27rem_minmax(0,1fr)]">
       <div className="flex min-h-0 flex-col gap-3 lg:sticky lg:top-[4.5rem] lg:max-h-[calc(100dvh-5.5rem)]">
@@ -486,7 +503,7 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
                 <span><b className="text-foreground">เพิ่มกรอบเอง</b><br />ลากคลุมค่าบน SI และ BL ทางขวา</span>
               </button>
             </div> : <ol className="grid gap-1.5">{regions.map((region, index) => this.renderRegion(region, index))}</ol>}
-            <p className="text-xs text-muted">ระบบตรวจ BL สายนี้เฉพาะกรอบที่คลุม (และคำสะกด อีเมล เบอร์โทรทั้งใบ)</p>
+            <p className="text-xs text-muted">หัวข้อที่คลุมกรอบ ระบบตรวจตามกฎของกรอบแทนการเดา · หัวข้อที่ไม่ได้คลุม และกฎทั้งใบ (ช่องว่าง, SHIPPED ON BOARD, CBM, free time, คำสะกด ฯลฯ) ยังตรวจเหมือนเดิม</p>
           </section>
         </div>
         <div className="grid gap-2 border-t border-separator pt-3">
@@ -502,9 +519,9 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
       </div>
       <div className="grid min-h-0 content-start gap-3 xl:grid-cols-2">
         <PdfBoxCanvas file={this.props.siFile} name="SI" page={siPage} onPageChange={page => this.setState({ siPage: page })}
-          boxes={this.boxes("si")} drawing={drawing} onDraw={rect => this.draw("si", rect)} onPick={id => this.choose(id)} />
+          boxes={this.boxes("si")} drawing={drawingOn("si")} onDraw={(rect, page) => this.draw("si", rect, page)} onPick={id => this.choose(id)} />
         <PdfBoxCanvas file={this.props.blFile} name="BL" page={blPage} onPageChange={page => this.setState({ blPage: page })}
-          boxes={this.boxes("bl")} drawing={drawing} onDraw={rect => this.draw("bl", rect)} onPick={id => this.choose(id)} />
+          boxes={this.boxes("bl")} drawing={drawingOn("bl")} onDraw={(rect, page) => this.draw("bl", rect, page)} onPick={id => this.choose(id)} />
       </div>
     </div>;
   }

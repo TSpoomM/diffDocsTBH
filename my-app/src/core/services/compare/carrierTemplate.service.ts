@@ -14,7 +14,8 @@ export type RegionPreview = { si: string | null; bl: string | null; checks: SiBl
  * `anchors` are the titles a saved box hangs from, as label text only: "BOOKING NO." rather than the whole line
  * "BOOKING NO. BPENC26000587", whose number is different on the next SI and would never be found again.
  */
-type Side = { segments: Segment[]; titles: Segment[]; anchors: Segment[]; valueOf: (segment: Segment) => TextRun | null };
+type Side = { segments: Segment[]; titles: Segment[]; anchors: Segment[]; valueOf: (segment: Segment) => TextRun | null;
+  printedTitle?: (segment: Segment) => boolean };
 
 /**
  * The carrier-template editor's view of the sample SI and BL, read once: what each covered box reads and
@@ -33,11 +34,11 @@ export class CarrierTemplateService {
       anchors: siDoc.labels.map(label => ({ ...label, text: siReader.titleOf(siDoc, label) })) };
     const headings = [...blDoc.headings];
     this.bl = { segments: blDoc.segments, titles: headings, anchors: headings,
-      valueOf: segment => blDoc.headings.has(segment) ? null : segment.run };
+      valueOf: segment => blDoc.headings.has(segment) ? null : segment.run, printedTitle: BlFieldExtractorService.isPrintedTitle };
   }
 
   private static read(boxes: RegionSide[], doc: Side) {
-    return TemplateBoxes.readAll(boxes, doc.segments, doc.titles, doc.valueOf);
+    return TemplateBoxes.readAll(boxes, doc.segments, doc.titles, doc.valueOf, doc.printedTitle);
   }
 
   /** The region on the sample: each side's text (all its boxes, in order) and each rule's verdict. */

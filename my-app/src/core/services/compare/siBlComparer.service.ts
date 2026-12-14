@@ -1,6 +1,6 @@
 import type { ChecklistItem, CheckMethod, CompareProfile, ForbiddenPhrase, HeadingRule } from "@/core/models/compare/customerProfile.model";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
-import type { BlCarrierModel, TaughtBlForm } from "@/core/models/compare/blForm.model";
+import type { RegionRuleKind, TaughtBlForm, TemplateRegion } from "@/core/models/compare/blForm.model";
 import type { SiBlCheck, SiBlDiffPart, SiBlResult, SiBlStatus } from "@/core/models/compare/siBl.model";
 import type { BlFieldValue, FieldValue, LayoutItem, Located, Segment, SiBlFieldDef, TextRun } from "@/core/models/compare/siBlField.model";
 import { BlConsistencyService, type ReferenceTotals, type Tonnage } from "./blConsistency.service";
@@ -15,7 +15,7 @@ import { SI_BL_FIELDS } from "./siBlFields";
 import { SiFieldExtractorService, type SiDocument, type SiGoodsSection } from "./siFieldExtractor.service";
 import { SiBlValueService, type DiffOp } from "./siBlValue.service";
 import { TemplateBoxes } from "./templateBoxes";
-import { TemplateRules } from "./templateRules";
+import { BOX_FIELD_IDS, TemplateRules, type RegionReading } from "./templateRules";
 
 type Evidence = { si: Located[]; bl: Located[] };
 /** BL goods lines taken together, as one run. */
@@ -392,7 +392,13 @@ export class SiBlComparerService {
   /** A BL box ending in "*" / "**", with the goods-area lines that continue it (see ContinuationService). */
   private blField(doc: BlDocument, field: SiBlFieldDef, siValue?: string): BlFieldValue | null {
     const value = this.blReader.field(doc, field, siValue);
-    if (!value || field.kind !== "text" || !ContinuationService.marker(value.run.text)) return value;
+    if (!value || field.kind !== "text") return value;
+    return this.followBl(doc, value);
+  }
+
+  /** A BL value ending in "*" / "**" / "CN>", with the lines that continue it, link by link (see ContinuationService). */
+  private followBl<T extends FieldValue>(doc: BlDocument, value: T): T {
+    if (!ContinuationService.marker(value.run.text)) return value;
     const blocks = this.blReader.goodsBlocks(doc);
     // A continuation may end in another marker (ONE: the box ends "CN>", the "CN>" lines end "…**",
     // and the "**BUYER'S …" lines follow): each link is followed once.
@@ -1026,47 +1032,93 @@ export class SiBlComparerService {
    */
   /**
    * A comparison by the carrier template an admin taught: each covered region is read on the SI and the BL
-   * and checked by its own rules, nothing else is guessed. Spelling, e-mails, phone codes and wording the
-   * BL must carry are still checked over the whole BL, as they are not tied to a place.
+   * and checked by its own rules, in place of the reader's guess for the field the region is on. Everything
+   * else of the full comparison (`base`) stays: the fields no region covers, and the rules of the edit sheets
+   * that are not one box (blank goods headings, the on-board notation, CBM, free time, container totals,
+   * spelling, e-mails, phone codes, the checklist and wording the BL must or must not carry).
    */
-  private compareByTemplate(si: OcrPageModel[], bl: OcrPageModel[], siDoc: SiDocument, blDoc: BlDocument, template: TaughtBlForm,
-    blForm: BlCarrierModel, profile?: CompareProfile): SiBlResult {
+  private compareByTemplate(si: OcrPageModel[], siDoc: SiDocument, blDoc: BlDocument, template: TaughtBlForm, base: SiBlResult): SiBlResult {
     const regions = template.regions ?? [];
     const siDiffers = !BlForms.siLooksLikeSample(si, template);
     // Boxes read values only: the label in front of a value on an SI line, and the BL's printed headings, are left out.
     // A side's continuation boxes (a description carried to the next page) are read after its first box, as one value.
+    // Only what the admin drew is compared: a "**" at the end of a box is not followed elsewhere. Text that
+    // carries on outside the box is taught as a box of its own (another region, or a continuation box).
     const regionChecks = regions.flatMap(region => {
       const siRead = TemplateBoxes.readAll(TemplateBoxes.sideBoxes(region, "si"), siDoc.segments, siDoc.labels,
         segment => this.siReader.valueOf(siDoc, segment));
-      const blRead = TemplateBoxes.readAll(TemplateBoxes.sideBoxes(region, "bl"), blDoc.segments, [...blDoc.headings],
-        segment => blDoc.headings.has(segment) ? null : segment.run);
-      return TemplateRules.checks(region, { si: siRead?.value ?? null, bl: blRead?.value ?? null, siBox: siRead?.box, blBox: blRead?.box }, siDiffers);
+      const readBl = (overflow?: (segment: Segment) => boolean) => TemplateBoxes.readAll(TemplateBoxes.sideBoxes(region, "bl"), blDoc.segments, [...blDoc.headings],
+        segment => blDoc.headings.has(segment) ? null : segment.run, BlFieldExtractorService.isPrintedTitle, overflow);
+      const blRead = readBl();
+      const reading = { si: siRead?.value ?? null, bl: blRead?.value ?? null, siBox: siRead?.box, blBox: blRead?.box };
+      const checks = TemplateRules.checks(region, reading, siDiffers);
+      return checks.map(check => this.retryRegionCheck(check, region, reading, siDiffers, base,
+        () => {
+          // Read on only over lines that are the SI's text: most of their words are among the SI box's.
+          const siWords = SiBlValueService.tokens(reading.si?.run.text ?? "").map(token => token.key);
+          const longer = readBl(segment => {
+            const words = SiBlValueService.tokens(segment.text).map(token => token.key);
+            return words.length > 0 && SiBlValueService.coverage(words, siWords) >= 0.5;
+          });
+          return { ...reading, bl: longer?.value ?? null, blBox: longer?.box };
+        }));
     });
-    const phrases = this.checkPhrases(profile?.requiredPhrases ?? [], blDoc);
-    const siText = si.map(page => page.text).join("\n");
-    const checks = [
-      ...regionChecks,
-      ...phrases.checks,
-      ...this.checkSpelling(blDoc, siText, new Set(phrases.items), profile?.spellingWords ?? []),
-      ...this.checkEmails(blDoc, siText),
-      ...this.checkPhoneCodes(blDoc, siText),
-    ].filter((check, _, all) => !check.id.startsWith("spelling-") || !SiBlComparerService.shownElsewhere(check.actual, all));
-    return { checks, blForm: { ...blForm, template: { regions: regions.length, siDiffers } }, siPages: si.length, blPages: bl.length,
-      referenceKind: "SI", headings: { reference: this.siReader.headings(siDoc).map(heading => ({ page: heading.label.page, title: heading.title,
-        value: heading.value?.run.text.trim() ?? "", fieldId: heading.fieldId })), bl: this.blReader.headings(blDoc) } };
+    const covered = new Set(regions.map(region => TemplateRules.fieldOf(region.label)));
+    if (covered.has("marks") || covered.has("description")) covered.add("goods");
+    const kept = base.checks.filter(check => !(BOX_FIELD_IDS.has(check.id) && covered.has(check.id)));
+    return { ...base, checks: [...regionChecks, ...kept],
+      blForm: { ...base.blForm ?? BlForms.carrier([]), template: { regions: regions.length, siDiffers } } };
   }
 
-  compare(si: OcrPageModel[], bl: OcrPageModel[], profile?: CompareProfile): SiBlResult {
+  /**
+   * A second look at a region check that did not pass, for a draft laid out a little differently from the
+   * sample the template was drawn on. Only rules comparing the SI's text with the BL's are retried (a rule
+   * on what the BL box must or must not hold, or that it is empty, keeps its verdict):
+   * 1. the BL box read on to the end of its paragraph (text pushed below the box by extra lines);
+   * 2. when the BL box is empty or holds mostly words that are not the SI's (it sits on the wrong place in this file) and
+   *    the reader's own comparison of the same field matched, that comparison.
+   * A real difference still flags: neither applies unless the text then matches.
+   */
+  private retryRegionCheck(check: SiBlCheck, region: TemplateRegion, reading: RegionReading, siDiffers: boolean,
+    base: SiBlResult, overflowReading: () => RegionReading): SiBlCheck {
+    if (check.status === "matched") return check;
+    const rule = region.rules[Number(check.id.split(":").pop())];
+    if (!rule || !SiBlComparerService.TEXT_RULES.has(rule.kind)) return check;
+    const index = region.rules.indexOf(rule);
+    const longer = TemplateRules.checks(region, overflowReading(), siDiffers)
+      .find(retried => retried.id === check.id && retried.actual !== check.actual);
+    if (longer?.status === "matched") return { ...longer, note: `${longer.note} · ข้อความล้นกรอบแม่แบบ อ่านต่อจนจบย่อหน้า` };
+    const field = TemplateRules.fieldOf(region.label);
+    const own = field ? base.checks.find(candidate => candidate.id === field && candidate.status === "matched") : undefined;
+    const siWords = SiBlValueService.tokens(reading.si?.run.text ?? "").map(token => token.key);
+    const blWords = SiBlValueService.tokens(reading.bl?.run.text ?? "").map(token => token.key);
+    // On the wrong place: empty, or most of what it read is not the SI's. A box that read the start of the SI's
+    // text and stops short (at a "**", say) is in place: what it lacks is a difference, not a misplaced box.
+    const misplaced = !blWords.length || SiBlValueService.coverage(blWords, siWords) < 0.5;
+    if (!own || !misplaced) return check;
+    return { ...own, id: `tpl:${region.id}:${index}`, label: check.label,
+      note: ["กรอบแม่แบบไม่ตรงกับไฟล์นี้ ใช้การอ่านปกติ", own.note].filter(Boolean).join(" · ") };
+  }
+
+  /** The region rules that compare the SI's text with the BL's, which a box drawn a little off can fail. */
+  private static readonly TEXT_RULES = new Set<RegionRuleKind>(["same", "contains", "vessel", "number", "date"]);
+
+  /** `useTemplate` false: the reader's own comparison, as for a carrier without a template (see compareByTemplate). */
+  compare(si: OcrPageModel[], bl: OcrPageModel[], profile?: CompareProfile, useTemplate = true): SiBlResult {
     this.writing = { exact: { ignoreCase: Boolean(profile?.ignoreCase), ignorePunctuationSpace: Boolean(profile?.ignorePunctuationSpace) },
       ignoreThousands: Boolean(profile?.ignoreThousands), spellingWords: profile?.spellingWords ?? [] };
+    const taught = useTemplate ? BlForms.taught(bl, profile?.blForms ?? []) : undefined;
+    // The full comparison a template's regions take their fields from: on copies, read before the readers below
+    // annotate these pages.
+    const base = taught?.regions?.length && !BlFieldExtractorService.looksLikeBl(si)
+      ? this.compare(structuredClone(si), structuredClone(bl), profile, false) : null;
     const blDoc = this.blReader.read(bl, profile?.blForms);
     const blForm = BlForms.carrier(bl, profile?.blForms);
-    const template = BlForms.taught(bl, profile?.blForms ?? []);
     // Read by OCR: no page of the BL has a text layer.
     const scanned = bl.every(page => !(page.textItems ?? []).some(item => item.fontName));
     const referenceIsBl = BlFieldExtractorService.looksLikeBl(si);
     const siDoc = referenceIsBl ? null : this.siReader.read(si);
-    if (siDoc && template?.regions?.length) return this.compareByTemplate(si, bl, siDoc, blDoc, template, blForm, profile);
+    if (base && siDoc && taught) return this.compareByTemplate(si, siDoc, blDoc, taught, base);
     const refDoc = referenceIsBl ? this.blReader.read(si, profile?.blForms) : null;
     const siGoods = siDoc ? this.siReader.goods(si, siDoc) : [];
     const siContinuation = ContinuationService.siBlocks(siGoods);

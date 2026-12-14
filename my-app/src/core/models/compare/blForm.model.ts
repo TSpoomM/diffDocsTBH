@@ -10,7 +10,7 @@ export type TextIgnore = { space?: boolean; punctuation?: boolean; case?: boolea
 
 /**
  * One rule on a region of the template. Rules on an SI box and a BL box: "same" (the texts match, but for
- * what `ignore` lets pass), "contains" (the BL box holds the SI text, maybe with more), "number" / "date"
+ * what `ignore` lets pass), "contains" (the BL box holds the SI text, maybe with more), "number" / "date" / "vessel"
  * (the same value, or also written the same when `sameFormat`). Rules on the BL box alone: "mustHave" /
  * "mustNotHave" (wording), "empty". "manual": the system points at the boxes and a person decides.
  */
@@ -19,6 +19,7 @@ export type RegionRule =
   | { kind: "contains"; ignore: TextIgnore }
   | { kind: "number"; sameFormat: boolean }
   | { kind: "date"; sameFormat: boolean }
+  | { kind: "vessel" }
   | { kind: "mustHave"; words: string[] }
   | { kind: "mustNotHave"; words: string[] }
   | { kind: "empty" }
@@ -33,14 +34,15 @@ export type RegionRuleKind = RegionRule["kind"];
 export type TemplateRegion = {
   id: string; label: string; si?: RegionSide; bl?: RegionSide; rules: RegionRule[];
   /**
-   * Where the value carries on, on later pages (a description of goods over two pages): read after the
-   * first box, in page order, as one value. Only with the side's first box.
+   * The value's other sections: where it carries on (a description of goods over two pages), or another place
+   * the same heading's text is printed on the page. Read with the first box, in reading order (page, then top
+   * to bottom), as one value. Only with the side's first box.
    */
   siMore?: RegionSide[]; blMore?: RegionSide[];
 };
 
-/** At most this many continuation boxes per side of a region. */
-export const MAX_MORE_BOXES = 4;
+/** At most this many extra sections per side of a region. */
+export const MAX_MORE_BOXES = 8;
 
 /**
  * A carrier's template ("แม่แบบสายเรือ"), taught by an admin who covers each value on a sample SI and BL

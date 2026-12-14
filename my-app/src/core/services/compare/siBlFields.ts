@@ -19,7 +19,8 @@ export const PACKAGES = /\b(\d[\d,]*\s+(?:(?!(?:KGS?|MTS?|CBM|LBS?|TONS?|PER)\b)
 export const SI_BL_FIELDS: SiBlFieldDef[] = [
   { id: "shipper", label: "Shipper", kind: "text",
     si: { labels: ["SHIPPER"], defaultValue: COMPANY_SHIPPER },
-    bl: { labels: ["SHIPPER EXPORTER", "SHIPPER"] } },
+    // Found by its SI value on a BL with no printed titles (the SI value is the company address when the SI has none).
+    bl: { labels: ["SHIPPER EXPORTER", "SHIPPER"], searchSiValue: true } },
   { id: "consignee", label: "Consignee", kind: "text",
     si: { labels: ["CONSIGNEE"] }, bl: { labels: ["CONSIGNEE"] } },
   { id: "notify", label: "Notify party", kind: "text",
@@ -169,6 +170,8 @@ export const BL_OTHER_HEADINGS = [
   "PLACE OF BILL", "PLACE AND DATE OF ISSUE", "PLACE OF B S L ISSUE", "DATED", "DATE CARGO RECEIVED",
   "FREIGHT CHARGES", "SERVICE CONTRACT", "TYPE OF MOVEMENT", "DECLARED", "TOTAL NUMBER OF",
   "PREPAID AT", "COLLECT AT", "EXCHANGE RATE", "SERVICE TYPE", "PARTICULARS",
+  // The destination agent's box beside the shipper (OEC): on a scan it is known only by these words.
+  "FOR DELIVERY OF GOODS PLEASE APPLY TO", "FOR DELIVERY PLEASE APPLY TO", "DELIVERY AGENT",
 ];
 
 /** BL headings that start the cargo particulars table; goods text is read below them. */

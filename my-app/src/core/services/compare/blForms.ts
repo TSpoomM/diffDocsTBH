@@ -195,20 +195,16 @@ export class BlForms {
   }
 
   /**
-   * A side's continuation boxes from a request: each on its own page after the first box's page, at most
-   * MAX_MORE_BOXES. None without a first box.
+   * A side's extra sections from a request: on any page, at most MAX_MORE_BOXES, in reading order (page, then
+   * top to bottom). None without a first box.
    */
   private static moreBoxes(value: unknown, first: RegionSide | undefined, what: string): RegionSide[] {
     if (value == null) return [];
-    if (!Array.isArray(value) || value.length > MAX_MORE_BOXES) throw new UserFacingError(`กรอบต่อหน้าของ ${what} มีได้ไม่เกิน ${MAX_MORE_BOXES} กรอบ`);
+    if (!Array.isArray(value) || value.length > MAX_MORE_BOXES) throw new UserFacingError(`ส่วนเพิ่มของ ${what} มีได้ไม่เกิน ${MAX_MORE_BOXES} ส่วน`);
     if (!value.length) return [];
-    if (!first) throw new UserFacingError(`${what}: คลุมกรอบแรกก่อนจึงจะมีกรอบต่อหน้าได้`);
-    const boxes = value.map(entry => BlForms.box(entry, ` ${what} (ต่อหน้า) `, true) as RegionSide);
-    const pages = boxes.map(box => box.page);
-    if (pages.some(page => page <= first.page) || new Set(pages).size !== pages.length) {
-      throw new UserFacingError(`${what}: กรอบต่อหน้าต้องอยู่หน้าหลังกรอบแรก หน้าละกรอบ`);
-    }
-    return boxes.sort((a, b) => a.page - b.page);
+    if (!first) throw new UserFacingError(`${what}: คลุมกรอบแรกก่อนจึงจะเพิ่มส่วนได้`);
+    const boxes = value.map(entry => BlForms.box(entry, ` ${what} (ส่วนเพิ่ม) `, true) as RegionSide);
+    return boxes.sort((a, b) => a.page - b.page || a.y - b.y);
   }
 
   /** The regions of a template from a request: each named, covered, with rules that fit what was covered. */

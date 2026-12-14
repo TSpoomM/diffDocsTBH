@@ -6,6 +6,7 @@ import { DocumentRules } from "./documentRules";
 import { SiBlComparerService } from "./siBlComparer.service";
 import { SiHeadingAnalyzerService } from "./siHeadingAnalyzer.service";
 import { SI_BL_FIELDS } from "./siBlFields";
+import { TemplateRules } from "./templateRules";
 
 /**
  * One real job from the sample set: the SI, each draft the carrier sent, and the BL the
@@ -137,15 +138,23 @@ export class SampleEvaluation {
     return PARTIES.has(changeId) && (kind === "spelling" || kind === "email" || checkId === `phoneCode-${changeId}`);
   }
 
-  /** "blank-1" → "blank", "phoneCode-notify" → "phoneCode". */
-  private static kind(checkId: string): string {
-    return checkId.split("-")[0];
+  /**
+   * A check's id as the edit sheet's sections know it. Template checks are "tpl:<region>:<rule>", named by the
+   * admin: one answers the edit sheet's box all the same, by the field its region is on.
+   */
+  private static idOf(check: Pick<SiBlCheck, "id" | "label">): string {
+    return check.id.startsWith("tpl:") ? TemplateRules.fieldOf(check.label) : check.id;
+  }
+
+  /** "blank-1" → "blank", "phoneCode-notify" → "phoneCode"; a template check → its field. */
+  private static kind(check: Pick<SiBlCheck, "id" | "label">): string {
+    return SampleEvaluation.idOf(check).split("-")[0];
   }
 
   /** The flags on one draft that answer one edit-sheet correction. */
   private static answering(edit: ExpectedEdit, checks: SiBlCheck[]): SiBlCheck[] {
     const pattern = edit.find ? new RegExp(edit.find, "i") : null;
-    return checks.filter(check => check.status !== "matched" && (edit.checks ?? SECTION_FAMILY[edit.section] ?? [edit.section]).includes(SampleEvaluation.kind(check.id)) &&
+    return checks.filter(check => check.status !== "matched" && (edit.checks ?? SECTION_FAMILY[edit.section] ?? [edit.section]).includes(SampleEvaluation.kind(check)) &&
       (!pattern || pattern.test([check.label, check.expected, check.actual, check.note ?? ""].join("\n"))));
   }
 
@@ -157,7 +166,7 @@ export class SampleEvaluation {
       const flagged = SampleEvaluation.answering(edit, checks);
       const family = SECTION_FAMILY[edit.section] ?? [edit.section];
       return { ...edit, caught: flagged.length > 0, by: flagged.map(check => `${check.id} (${check.status})`),
-        rightSection: flagged.some(check => family.includes(SampleEvaluation.kind(check.id))) };
+        rightSection: flagged.some(check => family.includes(SampleEvaluation.kind(check))) };
     });
   }
 
@@ -177,7 +186,7 @@ export class SampleEvaluation {
       // Words only the draft has come back as "review" between two BLs; they are still a correction.
       .checks.filter(check => check.status !== "matched" && !check.manual && (BOXES.has(check.id) || GOODS.has(check.id)));
     return changes.map(change => {
-      const flagged = draftChecks.filter(check => SampleEvaluation.sameCheck(change.id, check.id));
+      const flagged = draftChecks.filter(check => SampleEvaluation.sameCheck(change.id, SampleEvaluation.idOf(check)));
       const worst = flagged.find(check => check.status !== "matched") ?? flagged[0];
       return { id: change.id, label: change.label, draft: change.actual, final: change.expected,
         caught: flagged.some(check => check.status !== "matched"), draftStatus: worst?.status ?? null };

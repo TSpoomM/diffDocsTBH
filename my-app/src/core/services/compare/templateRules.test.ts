@@ -52,6 +52,13 @@ describe("TemplateRules: rules on an SI box and a BL box", () => {
     expect(judge({ kind: "date", sameFormat: false }, "05/11/2026", "6 NOV 2026").status).toBe("conflict");
   });
 
+  it("'vessel' leaves out the V. before the voyage, and says when the BL box lacks the voyage", () => {
+    expect(judge({ kind: "vessel" }, "SAMPLE STAR V.106W", "SAMPLE STAR 106W").status).toBe("matched");
+    expect(judge({ kind: "vessel" }, "M.V. SAMPLE STAR VOY. 106W", "SAMPLE STAR V.106W").status).toBe("matched");
+    expect(judge({ kind: "vessel" }, "SAMPLE STAR V.106W", "SAMPLE STAR 107W").status).toBe("conflict");
+    expect(judge({ kind: "vessel" }, "SAMPLE STAR V.106W", "SAMPLE STAR").note).toMatch(/ไม่มีเที่ยวเรือ/);
+  });
+
   it("an empty SI box goes to a person, an empty BL box is missing", () => {
     expect(judge({ kind: "same", ignore: {} }, "", "TEXT").status).toBe("review");
     expect(judge({ kind: "same", ignore: {} }, "TEXT", "").status).toBe("missing");
@@ -87,6 +94,36 @@ describe("TemplateRules: rules on the BL box alone", () => {
     expect(TemplateRules.unfinished(region([{ kind: "same", ignore: {} }], { si: undefined }))).toMatch(/ทั้ง SI และ BL/);
     expect(TemplateRules.unfinished(region([{ kind: "mustHave", words: [] }]))).toMatch(/ยังไม่ได้ใส่คำ/);
     expect(TemplateRules.unfinished(region([{ kind: "same", ignore: {} }]))).toBeNull();
+  });
+});
+
+describe("TemplateRules: the editor's shorter choices", () => {
+  const saved: RegionRule[] = [{ kind: "same", ignore: { space: true } }, { kind: "contains", ignore: { case: true } },
+    { kind: "number", sameFormat: true }, { kind: "date", sameFormat: false }, { kind: "vessel" },
+    { kind: "mustHave", words: ["14 DAYS"] }, { kind: "mustNotHave", words: ["TEL"] }, { kind: "empty" }, { kind: "manual" }];
+
+  it("shows every saved rule under one of five choices, unchanged", () => {
+    expect(saved.map(TemplateRules.choiceOf)).toEqual(["compare", "compare", "compare", "compare", "compare", "mustHave", "mustNotHave", "empty", "manual"]);
+    expect(saved.map(TemplateRules.compareAs)).toEqual(["text", "text", "number", "date", "vessel", null, null, null, null]);
+    // Choosing again what a rule already reads as keeps its settings.
+    for (const rule of saved) {
+      const as = TemplateRules.compareAs(rule);
+      if (as) expect(TemplateRules.compareRule(as, rule)).toEqual(rule);
+    }
+  });
+
+  it("reads a value by its meaning when the region's name says what it is", () => {
+    expect(["Gross weight", "Vessel / voyage", "On board date", "Notify party", "Remarks"].map(TemplateRules.compareAsFor))
+      .toEqual(["number", "vessel", "date", "text", "text"]);
+    expect(TemplateRules.startChoice("compare", "Total gross weight (KGS)")).toEqual({ kind: "number", sameFormat: false });
+    expect(TemplateRules.startChoice("compare", "Consignee")).toEqual({ kind: "same", ignore: {} });
+    expect(TemplateRules.startChoice("empty", "Consignee")).toEqual({ kind: "empty" });
+  });
+
+  it("follows a new name only for rules still reading the way the old name suggested", () => {
+    const rules: RegionRule[] = [{ kind: "same", ignore: {} }, { kind: "date", sameFormat: false }, { kind: "mustHave", words: ["KGS"] }];
+    expect(TemplateRules.relabel(rules, "", "Gross weight")).toEqual([{ kind: "number", sameFormat: false }, rules[1], rules[2]]);
+    expect(TemplateRules.relabel(rules, "Notify", "Consignee")).toBe(rules);
   });
 });
 
@@ -158,17 +195,83 @@ describe("a comparison by a carrier template", () => {
   ] };
   const compare = (notify: string) => new SiBlComparerService().compare(si, bl(notify), { requiredPhrases: [], blForms: [template] });
 
-  it("checks only the covered regions (and the whole-BL checks), each by its own rules", () => {
+  it("checks each covered region by its own rules, in place of the reader's check of that field", () => {
     const result = compare("SAMPLE IMPORT LLC");
     expect(result.blForm).toMatchObject({ name: "SAMPLE LINE", taught: true, template: { regions: 2, siDiffers: false } });
     expect(result.checks.filter(check => check.id.startsWith("tpl:")).map(check => [check.label, check.status]))
       .toEqual([["Notify party", "matched"], ["Free time", "matched"]]);
-    expect(result.checks.some(check => check.id === "consignee" || check.id === "shipper")).toBe(false);
+    expect(result.checks.some(check => check.id === "notify")).toBe(false);
+  });
+
+  it("keeps the edit sheets' other rules, and the fields no region covers", () => {
+    const profile = { requiredPhrases: [], blForms: [template] };
+    const full = new SiBlComparerService().compare(si, bl("SAMPLE IMPORT LLC"), profile, false).checks.map(check => check.id);
+    const ids = compare("SAMPLE IMPORT LLC").checks.map(check => check.id);
+    expect(full).toContain("notify");
+    expect(ids).toEqual([...ids.filter(id => id.startsWith("tpl:")), ...full.filter(id => id !== "notify")]);
+  });
+
+  it("maps a region's name to its field", () => {
+    expect(["Notify party", "Total gross weight (KGS)", "Gross", "Marks Logo", "Nett", "B/LS Signed", "Port of discharge", "Logo"]
+      .map(TemplateRules.fieldOf)).toEqual(["notify", "gross", "gross", "marks", "net", "originals", "discharge", "marks"]);
+    expect(TemplateRules.fieldOf("Remarks")).toBe("template");
   });
 
   it("flags what differs in a region", () => {
     const check = compare("SAMPLE EXPORT LLC").checks.find(check => check.id === "tpl:notify:0");
     expect(check).toMatchObject({ status: "conflict", expected: "SAMPLE IMPORT LLC", actual: "SAMPLE EXPORT LLC" });
+  });
+
+  it("compares only the box drawn, even when it ends in a continuation mark", () => {
+    const marked: OcrPageModel[] = [{ ...si[0], text: `${si[0].text} **TAX ID 0000`, textItems: [...si[0].textItems!.map(entry =>
+      entry.text === "SAMPLE IMPORT LLC" ? { ...entry, text: "SAMPLE IMPORT LLC**" } : entry), item("**TAX ID 0000", 0.05, 0.64)] }];
+    const check = new SiBlComparerService().compare(marked, bl("SAMPLE IMPORT LLC**"), { requiredPhrases: [], blForms: [template] })
+      .checks.find(entry => entry.id === "tpl:notify:0");
+    expect(check?.expected).toBe("SAMPLE IMPORT LLC**");
+    expect(check?.status).toBe("matched");
+  });
+
+  describe("a draft laid out a little differently from the sample", () => {
+    const twoLines: OcrPageModel[] = [{ page: 1, confidence: 100, text: "SHIPPING INSTRUCTION NOTIFY PARTY : SAMPLE IMPORT LLC SAMPLE CITY",
+      textItems: [item("SHIPPING INSTRUCTION", 0.3, 0.02, "Bold"), item("NOTIFY PARTY :", 0.05, 0.2, "Bold"),
+        item("SAMPLE IMPORT LLC", 0.05, 0.22), item("SAMPLE CITY", 0.05, 0.235)] }];
+    const draft = (lines: [string, number][], more: ReturnType<typeof item>[] = []): OcrPageModel[] => [{ page: 1, confidence: 100,
+      text: `SAMPLE LINE CO BILL OF LADING NOTIFY PARTY ${lines.map(([text]) => text).join(" ")}`,
+      textItems: [item("SAMPLE LINE CO", 0.6, 0.02, "Bold"), item("BILL OF LADING", 0.6, 0.04, "Bold"), item("NOTIFY PARTY", 0.05, 0.3, "Bold"),
+        ...lines.map(([text, y]) => item(text, 0.05, y)), ...more] }];
+    const notify = (bl: TemplateRegion["bl"]): TaughtBlForm => ({ ...template, regions: [{ id: "notify", label: "Notify party",
+      si: { x: 0.03, y: 0.215, width: 0.4, height: 0.04, page: 1 }, bl, rules: [{ kind: "same", ignore: { punctuation: true } }] }] });
+    const check = (pages: OcrPageModel[], form: TaughtBlForm) => new SiBlComparerService()
+      .compare(twoLines, pages, { requiredPhrases: [], blForms: [form] }).checks.find(entry => entry.id === "tpl:notify:0");
+    // Drawn on a sample whose notify party was one line.
+    const short = notify({ x: 0.03, y: 0.315, width: 0.4, height: 0.02, page: 1 });
+
+    it("reads the BL box on to the end of its paragraph when the text runs below it", () => {
+      expect(check(draft([["SAMPLE IMPORT LLC", 0.32], ["SAMPLE CITY", 0.335]]), short))
+        .toMatchObject({ status: "matched", actual: "SAMPLE IMPORT LLC SAMPLE CITY", note: expect.stringContaining("ข้อความล้นกรอบแม่แบบ") });
+    });
+
+    it("stops at a printed title or a blank line, so the next box is not read", () => {
+      const titled = check(draft([["SAMPLE IMPORT LLC", 0.32]], [item("PORT OF LOADING", 0.05, 0.335, "Bold"), item("SAMPLE CITY", 0.05, 0.35)]), short);
+      expect(titled?.status).not.toBe("matched");
+      expect(check(draft([["SAMPLE IMPORT LLC", 0.32], ["SAMPLE CITY", 0.4]]), short)?.status).not.toBe("matched");
+      // Another box's lines printed straight below, in the same column, are not the SI's text: reading stops there.
+      expect(check(draft([["SAMPLE IMPORT LLC", 0.32], ["TEN CONTAINERS ONLY", 0.335], ["SAMPLE CITY", 0.35]]), short)?.status)
+        .not.toBe("matched");
+    });
+
+    it("uses the reader's own comparison when the box sits on the wrong place in this file and that matched", () => {
+      const misplaced = notify({ x: 0.03, y: 0.6, width: 0.4, height: 0.03, page: 1 });
+      expect(check(draft([["SAMPLE IMPORT LLC", 0.32], ["SAMPLE CITY", 0.335]]), misplaced))
+        .toMatchObject({ status: "matched", label: "Notify party", note: expect.stringContaining("กรอบแม่แบบไม่ตรงกับไฟล์นี้") });
+      // A real difference still flags.
+      expect(check(draft([["SAMPLE EXPORT LLC", 0.32], ["SAMPLE CITY", 0.335]]), misplaced)?.status).not.toBe("matched");
+    });
+
+    it("keeps the box's verdict when the box is in place and only stops short", () => {
+      // The rest is carried on below a blank line: not the box's paragraph, and not followed by the reader's "**" either.
+      expect(check(draft([["SAMPLE IMPORT LLC **", 0.32], ["**SAMPLE CITY", 0.4]]), short)?.status).not.toBe("matched");
+    });
   });
 });
 
@@ -178,14 +281,26 @@ describe("a region carried over to the next page", () => {
   const goods = (more: unknown) => ({ ...base, regions: [{ id: "g", label: "Description of goods", si: side, bl: side,
     blMore: more, rules: [{ kind: "same", ignore: {} }] }] });
 
-  it("keeps continuation boxes on later pages, one a page, in page order", () => {
-    const form = BlForms.parse(goods([{ ...side, page: 3 }, { ...side, page: 2 }]));
-    expect(form.regions?.[0].blMore?.map(box => box.page)).toEqual([2, 3]);
+  it("keeps a side's other sections on any page, in reading order", () => {
+    const form = BlForms.parse(goods([{ ...side, page: 3 }, { ...side, page: 2, y: 0.5 }, { ...side, page: 2, y: 0.3 }, { ...side, page: 1, y: 0.6 }]));
+    expect(form.regions?.[0].blMore?.map(box => [box.page, box.y])).toEqual([[1, 0.6], [2, 0.3], [2, 0.5], [3, 0.1]]);
     expect(BlForms.parse(goods([])).regions?.[0].blMore).toBeUndefined();
-    expect(() => BlForms.parse(goods([{ ...side, page: 1 }]))).toThrow(/หน้าหลังกรอบแรก/);
-    expect(() => BlForms.parse(goods([{ ...side, page: 2 }, { ...side, page: 2 }]))).toThrow(/หน้าละกรอบ/);
+    expect(() => BlForms.parse(goods(Array.from({ length: 9 }, () => side)))).toThrow(/ไม่เกิน 8 ส่วน/);
     expect(() => BlForms.parse({ ...base, regions: [{ label: "A", si: side, blMore: [{ ...side, page: 2 }], rules: [{ kind: "manual" }] }] }))
       .toThrow(/คลุมกรอบแรกก่อน/);
+  });
+
+  it("reads a heading's text printed in two places on one page as one value, top to bottom", () => {
+    const si: OcrPageModel[] = [{ page: 1, confidence: 100, text: "DESCRIPTION OF GOODS : SAMPLE PARTS FOR TESTING ONLY",
+      textItems: [item("DESCRIPTION OF GOODS :", 0.05, 0.2, "Bold"), item("SAMPLE PARTS", 0.05, 0.22), item("FOR TESTING ONLY", 0.05, 0.24)] }];
+    const bl: OcrPageModel[] = [{ page: 1, confidence: 100, text: "SAMPLE LINE CO FOR TESTING ONLY SAMPLE PARTS",
+      textItems: [item("SAMPLE LINE CO", 0.6, 0.02, "Bold"), item("SAMPLE PARTS", 0.05, 0.3), item("OTHER BOX TEXT", 0.05, 0.5),
+        item("FOR TESTING ONLY", 0.55, 0.8)] }];
+    const region: TemplateRegion = { id: "g", label: "Description of goods", rules: [{ kind: "same", ignore: {} }],
+      si: { x: 0.03, y: 0.215, width: 0.4, height: 0.05, page: 1 },
+      // Drawn lower part first: still read in reading order.
+      bl: { x: 0.53, y: 0.795, width: 0.4, height: 0.03, page: 1 }, blMore: [{ x: 0.03, y: 0.295, width: 0.4, height: 0.03, page: 1 }] };
+    expect(new CarrierTemplateService(si, bl).preview(region)).toMatchObject({ bl: "SAMPLE PARTS FOR TESTING ONLY", checks: [{ status: "matched" }] });
   });
 
   it("reads the boxes as one value, and compares it with the SI's", () => {

@@ -76,6 +76,8 @@ export class TemplateDraft {
     // Copies are written in words as often as in figures ("THREE (3)").
     if (kind === "count") return [{ kind: "number", sameFormat: false }, ...TEXT_RULES];
     if (kind === "date") return [{ kind: "date", sameFormat: true }, { kind: "date", sameFormat: false }];
+    // "V.106W" on the SI is "106W" on most BLs: the vessel rule lets the next BL write it either way.
+    if (kind === "vessel") return [{ kind: "vessel" }, ...TEXT_RULES];
     return TEXT_RULES;
   }
 

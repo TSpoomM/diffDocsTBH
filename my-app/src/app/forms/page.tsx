@@ -226,7 +226,7 @@ export default class FormsPage extends Component<object, FormsPageState> {
       <Table<BlFormModel> aria-label="แม่แบบสายเรือ" items={loading ? [] : forms} getKey={form => form.id}
         emptyContent={loading ? <div className="flex justify-center py-8"><Spinner label="กำลังโหลด..." /></div> :
           <EmptyState icon={<ScanText size={20} strokeWidth={1.75} />} title="ยังไม่มีแม่แบบ"
-            description="สายเรือที่ยังไม่มีแม่แบบ ระบบตรวจจากชื่อหัวข้อช่องเองทุกหัวข้อ (เดา) · สายที่มีแม่แบบ ระบบตรวจเฉพาะกรอบที่สอนตามกฎที่ตั้งไว้" />}
+            description="สายเรือที่ยังไม่มีแม่แบบ ระบบตรวจจากชื่อหัวข้อช่องเองทุกหัวข้อ (เดา) · สายที่มีแม่แบบ หัวข้อที่สอนกรอบไว้ตรวจตามกฎของกรอบ ที่เหลือตรวจเหมือนเดิม" />}
         columns={[
           { id: "carrier", label: "สายเรือ", isRowHeader: true, className: "whitespace-nowrap font-medium", render: form => <span className="grid">
             {form.carrier}

@@ -111,4 +111,38 @@ export class OcrImage {
     }
     for (const [x, y] of erase) paper(x, y);
   }
+
+  /** Ink specks of at most this many pixels are paper (at OcrService.BOX_SCALE: a printed full stop is bigger). */
+  static readonly SPECK_MAX = 8;
+
+  /**
+   * Erases specks from a cut-out box, in place: groups of touching dark pixels no bigger than `max`. WANHAI
+   * prints its BL on a dotted security background; read with the dots, its weight boxes came back empty, and
+   * without them "203.360.000" and "201,600. 000".
+   */
+  static despeckle(data: Uint8ClampedArray, width: number, height: number, max = OcrImage.SPECK_MAX): void {
+    const dark = (at: number) => (data[at * 4] + data[at * 4 + 1] + data[at * 4 + 2]) / 3 < OcrImage.RULE_INK;
+    const seen = new Uint8Array(width * height);
+    const group: number[] = [];
+    for (let start = 0; start < width * height; start++) {
+      if (seen[start] || !dark(start)) continue;
+      group.length = 0;
+      const stack = [start];
+      seen[start] = 1;
+      // The whole group is walked, so a letter is never cut into pieces small enough to pass for specks.
+      while (stack.length) {
+        const at = stack.pop()!;
+        group.push(at);
+        const x = at % width, y = (at - x) / width;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if ((dx || dy) && nx >= 0 && ny >= 0 && nx < width && ny < height && !seen[ny * width + nx] && dark(ny * width + nx)) {
+            seen[ny * width + nx] = 1;
+            stack.push(ny * width + nx);
+          }
+        }
+      }
+      if (group.length <= max) for (const at of group) data[at * 4] = data[at * 4 + 1] = data[at * 4 + 2] = 255;
+    }
+  }
 }

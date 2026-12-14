@@ -167,6 +167,7 @@ export class OcrService {
             const image = context.getImageData(pad, pad, width, height);
             OcrImage.inkOnly(image.data);
             OcrImage.eraseRules(image.data, width, height);
+            OcrImage.despeckle(image.data, width, height);
             context.putImageData(image, pad, pad);
             const { data } = await worker.recognize(crop, {}, { blocks: true });
             read[index] = (data.blocks ?? []).flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines.flatMap(line =>
