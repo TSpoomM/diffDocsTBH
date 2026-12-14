@@ -311,6 +311,8 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
     // Two checks on one spot (PENANG is both port of loading and place of receipt) get rings one inside the other.
     const ringCount = new Map<string, number>();
     const badged = new Set<string>();
+    // The selected check's name once, on its first outline: a value in several boxes is still one check.
+    const named = new Set<string>();
     return <div key={page} ref={element => { this.pageBoxes[page - 1] = element; }} onClick={event => this.addNote(event, page)}
       className={`relative mx-auto mb-4 w-max ${adding ? "cursor-crosshair" : ""}`}>
       <canvas ref={element => { this.canvases[page - 1] = element; }} aria-label={`${title} หน้า ${page}`}
@@ -340,6 +342,8 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
         const pad = wholePage ? 0 : 3 + ring * 4;
         const showBadge = badge && !wholePage && !badged.has(highlight.checkId);
         if (showBadge) badged.add(highlight.checkId);
+        const showName = active && !named.has(highlight.checkId);
+        if (showName) named.add(highlight.checkId);
         return <button key={highlight.id} type="button" aria-label={label} title={label} aria-pressed={active}
           onClick={select}
           style={{ ...place(pad), borderColor: highlight.color, borderWidth: active ? 3 : 2,
@@ -348,7 +352,7 @@ export class PdfFrame extends Component<PdfFrameProps, PdfFrameState> {
           className={`absolute rounded-md transition-[opacity,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 ${active ? "z-20 shadow-[0_0_0_4px_rgba(255,255,255,0.9)]" : "z-10 hover:shadow-[0_0_0_3px_rgba(0,0,0,0.12)]"} ${dimmed ? "opacity-30 hover:opacity-80" : ""} ${wholePage || adding ? "pointer-events-none" : "cursor-pointer"}`}>
           {showBadge && <span aria-hidden="true"
             className={`pointer-events-none absolute -right-2.5 -top-2.5 grid size-5 place-items-center rounded-full text-[11px] font-bold leading-none text-white shadow ring-2 ring-white ${badge.badge}`}>{badge.sign}</span>}
-          {active && <span aria-hidden="true" style={{ backgroundColor: highlight.color }}
+          {showName && <span aria-hidden="true" style={{ backgroundColor: highlight.color }}
             className="pointer-events-none absolute -top-6 left-0 w-max max-w-56 truncate rounded-md px-2 py-0.5 text-xs font-semibold text-white shadow">{highlight.label}</span>}
         </button>;
       })}

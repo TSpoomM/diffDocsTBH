@@ -268,8 +268,9 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
     const verdict = fits ? this.verdict(region, index) : null;
     const compareAs = TemplateRules.compareAs(rule);
     const options = compareAs !== null || rule.kind === "mustHave" || rule.kind === "mustNotHave";
-    return <li key={index} className="grid gap-2 rounded-lg border border-separator bg-surface p-2">
-      <div className="flex items-center gap-1.5">
+    const failed = verdict && verdict.look !== VERDICT.matched;
+    return <li key={index} className="grid gap-2.5 rounded-lg border border-separator bg-surface p-2.5">
+      <div className="flex items-center gap-2">
         <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-full bg-default text-[11px] font-semibold text-muted">{index + 1}</span>
         <Select aria-label={`กฎข้อ ${index + 1} ของ ${region.label || "กรอบนี้"}`} className="min-w-0 flex-1" value={TemplateRules.choiceOf(rule)}
           options={RULE_CHOICES.map(entry => ({ id: entry.choice, label: entry.label, textValue: entry.label, description: entry.description }))}
@@ -278,36 +279,44 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
           }} />
         {verdict && <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${verdict.look.className}`}
           title="ผลกับคู่ตัวอย่างนี้">{verdict.look.text}</span>}
-        <Button size="sm" variant="ghost" isIconOnly aria-label={`ลบกฎข้อ ${index + 1}`} className="shrink-0"
+        <Button size="sm" variant="ghost" isIconOnly aria-label={`ลบกฎข้อ ${index + 1}`} className="-mr-1 size-7 min-w-0 shrink-0 text-muted"
           onPress={() => this.update(region.id, entry => ({ ...entry, rules: entry.rules.filter((_, at) => at !== index) }))}>
           <X size={14} aria-hidden="true" /></Button>
       </div>
-      {options && <div className="grid gap-1 pl-6.5">
-        {compareAs && <Select aria-label="เทียบเป็น" className="w-full" value={compareAs}
-          options={COMPARE_AS.map(entry => ({ id: entry.as, label: `เทียบเป็น${entry.label}`, textValue: entry.label }))}
-          onSelectionChange={as => { if (as && as !== compareAs) this.setRule(region.id, index, TemplateRules.compareRule(as as CompareAs, rule)); }} />}
-        {(rule.kind === "same" || rule.kind === "contains") && <div className="flex flex-wrap gap-x-3 gap-y-1">
-          {IGNORE_LABELS.map(([key, label]) => <Checkbox key={key} isSelected={Boolean(rule.ignore[key])}
-            onChange={on => this.setRule(region.id, index, { ...rule, ignore: { ...rule.ignore, [key]: on || undefined } })}>
-            <span className="text-xs">{label}</span></Checkbox>)}
-          <Checkbox isSelected={rule.kind === "contains"}
+      {options && <div className="grid gap-2 pl-7">
+        {compareAs && <label className="grid gap-1">
+          <span className="text-[11px] font-medium text-muted">เทียบเป็น</span>
+          <Select aria-label="เทียบเป็น" className="w-full" value={compareAs}
+            options={COMPARE_AS.map(entry => ({ id: entry.as, label: entry.label, textValue: entry.label }))}
+            onSelectionChange={as => { if (as && as !== compareAs) this.setRule(region.id, index, TemplateRules.compareRule(as as CompareAs, rule)); }} />
+        </label>}
+        {(rule.kind === "same" || rule.kind === "contains") && <div className="grid gap-1.5">
+          <span className="text-[11px] font-medium text-muted">ไม่สน</span>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {IGNORE_LABELS.map(([key, label]) => <Checkbox key={key} isSelected={Boolean(rule.ignore[key])}
+              onChange={on => this.setRule(region.id, index, { ...rule, ignore: { ...rule.ignore, [key]: on || undefined } })}>
+              <span className="text-xs">{label}</span></Checkbox>)}
+          </div>
+          <Checkbox isSelected={rule.kind === "contains"} className="mt-0.5"
             onChange={on => this.setRule(region.id, index, { kind: on ? "contains" : "same", ignore: rule.ignore })}>
-            <span className="text-xs">BL มีข้อความเพิ่มได้ (เช่น TAX ID / TEL ต่อท้าย)</span></Checkbox>
+            <span className="text-xs">BL มีข้อความเพิ่มได้ <span className="text-muted">เช่น TAX ID / TEL ต่อท้าย</span></span></Checkbox>
         </div>}
         {(rule.kind === "number" || rule.kind === "date") && <Checkbox isSelected={rule.sameFormat}
           onChange={on => this.setRule(region.id, index, { ...rule, sameFormat: on })}>
-          <span className="text-xs">ต้องเขียนเหมือนกันด้วย{rule.kind === "number" ? " (203,360.000 ≠ 203360)" : " (05/11/2026 ≠ 5 NOV 2026)"}</span>
+          <span className="text-xs">ต้องเขียนเหมือนกันด้วย <span className="text-muted">{rule.kind === "number" ? "203,360.000 ≠ 203360" : "05/11/2026 ≠ 5 NOV 2026"}</span></span>
         </Checkbox>}
         {(rule.kind === "mustHave" || rule.kind === "mustNotHave") && <TextArea aria-label="คำ หนึ่งคำต่อบรรทัด" rows={2}
           placeholder={rule.kind === "mustHave" ? "เช่น 14 DAYS FREE TIME" : "เช่น TEL\nFAX"} description="หนึ่งคำ / ข้อความต่อบรรทัด"
           value={rule.words.join("\n")} onChange={text => this.setRule(region.id, index, { ...rule, words: text.split(/\r?\n/) })} />}
       </div>}
-      {!fits && <p className="flex items-center gap-1 pl-6.5 text-xs text-amber-700"><TriangleAlert size={13} aria-hidden="true" />
-        กฎนี้ต้องคลุม{needs === "pair" ? "ทั้งกรอบ SI และกรอบ BL" : "กรอบ BL"}</p>}
-      {verdict?.note && <p className="pl-6.5 text-xs text-muted">{verdict.note}</p>}
+      {!fits && <p className="ml-7 flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+        <TriangleAlert size={13} aria-hidden="true" className="shrink-0" />กฎนี้ต้องคลุม{needs === "pair" ? "ทั้งกรอบ SI และกรอบ BL" : "กรอบ BL"}</p>}
+      {verdict?.note && <p className={`ml-7 rounded-md px-2 py-1.5 text-xs ${failed
+        ? "bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-300" : "bg-surface-secondary text-muted"}`}>{verdict.note}</p>}
     </li>;
   }
 
+  /** One side of the region being taught: what its boxes read on the sample, its sections, and adding one. */
   private renderSide(region: TemplateRegion, side: "si" | "bl") {
     const preview = this.state.previews[region.id];
     const box = region[side];
@@ -316,40 +325,44 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
     const key = side === "si" ? "siMore" : "blMore";
     const more = region[key] ?? [];
     const adding = this.state.addingTo?.regionId === region.id && this.state.addingTo.side === side;
+    const tag = <span className="grid h-5 min-w-7 shrink-0 place-items-center rounded bg-foreground px-1 text-[10px] font-bold text-background">{name}</span>;
     if (!box) {
-      return <div className="grid min-h-20 place-items-center gap-1 rounded-lg border border-dashed border-separator p-2 text-center text-xs text-muted">
-        <SquareDashedMousePointer size={18} aria-hidden="true" />
-        <span><b className="text-foreground">{name}</b> ยังไม่คลุม<br />ลากบน {name} ทางขวา</span>
+      return <div className="flex items-center gap-2 rounded-lg border border-dashed border-separator px-2.5 py-2 text-xs text-muted">
+        {tag}
+        <SquareDashedMousePointer size={15} aria-hidden="true" className="shrink-0" />
+        <span>ยังไม่คลุม · ลากบน {name} ทางขวา</span>
       </div>;
     }
-    return <div className="grid content-start gap-1 rounded-lg bg-surface-secondary p-2">
-      <span className="flex items-center gap-1 text-[11px] font-semibold text-muted">
-        <Check size={12} aria-hidden="true" className="text-green-600" />
-        <span className="flex-1">{name} · {more.length ? `${more.length + 1} ส่วน · ` : ""}หน้า {[...new Set([box, ...more].map(entry => entry.page))].sort((a, b) => a - b).join(", ")}</span>
-        <Button size="sm" variant="ghost" isIconOnly className="-my-1 size-6 min-w-0" aria-label={`เอากรอบ ${name} ออกทั้งหมด`}
-          onPress={() => this.update(region.id, entry => ({ ...entry, [side]: undefined, [key]: undefined }))}><X size={12} aria-hidden="true" /></Button>
-      </span>
-      <span className={`line-clamp-4 whitespace-pre-line break-words font-mono text-[11px] leading-snug ${read ? "text-foreground" : "text-amber-700"}`}
+    const pages = [...new Set([box, ...more].map(entry => entry.page))].sort((a, b) => a - b).join(", ");
+    return <div className={`grid min-w-0 gap-1.5 rounded-lg border px-2.5 py-2 ${adding ? "border-accent bg-accent-soft/40" : "border-transparent bg-surface-secondary"}`}>
+      <div className="flex min-w-0 items-center gap-2">
+        {tag}
+        <span className="min-w-0 flex-1 truncate text-[11px] text-muted">หน้า {pages}{more.length ? ` · ${more.length + 1} ส่วน` : ""}</span>
+        <Button size="sm" variant="ghost" className="-my-1 h-6 shrink-0 gap-1 px-1.5 text-[11px]" isDisabled={more.length >= MAX_MORE_BOXES || adding}
+          aria-label={`เพิ่มส่วนของ ${name}: ข้อความหัวข้อนี้อยู่หลายที่`} onPress={() => this.setState({ addingTo: { regionId: region.id, side } })}>
+          <Plus size={12} aria-hidden="true" />ส่วน</Button>
+        <Button size="sm" variant="ghost" isIconOnly className="-my-1 -mr-1 size-6 min-w-0 shrink-0 text-muted" aria-label={`เอากรอบ ${name} ออกทั้งหมด`}
+          onPress={() => this.update(region.id, entry => ({ ...entry, [side]: undefined, [key]: undefined }))}><Trash2 size={12} aria-hidden="true" /></Button>
+      </div>
+      <p className={`line-clamp-3 whitespace-pre-line break-words font-mono text-[11px] leading-snug ${read ? "text-foreground" : "text-amber-700"}`}
         title={read || undefined}>
         {read || "ไม่มีตัวหนังสือในกรอบ ลากใหม่ให้คลุมตัวหนังสือ"}
-      </span>
-      {more.length > 0 && <span className="flex flex-wrap gap-1">
-        {more.map((entry, at) => <span key={at} className="inline-flex items-center gap-0.5 rounded-md bg-surface py-0.5 pl-1.5 text-[11px]">
-          ส่วนเพิ่ม {at + 1} · หน้า {entry.page}
-          <Button size="sm" variant="ghost" isIconOnly className="-my-1 size-5 min-w-0" aria-label={`เอาส่วนเพิ่ม ${at + 1} ของ ${name} ออก`}
+      </p>
+      {more.length > 0 && <div className="flex flex-wrap gap-1">
+        {more.map((entry, at) => <span key={at} className="inline-flex items-center gap-0.5 rounded-full border border-separator bg-surface py-0.5 pl-2 pr-0.5 text-[11px]">
+          ส่วน {at + 2} · หน้า {entry.page}
+          <Button size="sm" variant="ghost" isIconOnly className="size-4 min-w-0 text-muted" aria-label={`เอาส่วน ${at + 2} ของ ${name} ออก`}
             onPress={() => this.update(region.id, current => {
               const rest = (current[key] ?? []).filter((_, index) => index !== at);
               return { ...current, [key]: rest.length ? rest : undefined };
-            })}><X size={11} aria-hidden="true" /></Button>
+            })}><X size={10} aria-hidden="true" /></Button>
         </span>)}
-      </span>}
-      {adding ? <span className="flex items-center gap-1 rounded-md bg-accent-soft px-1.5 py-1 text-[11px] text-foreground" aria-live="polite">
-        <SquareDashedMousePointer size={12} aria-hidden="true" className="shrink-0" />
-        <span className="flex-1">ลากบน {name} ทางขวา ตรงข้อความส่วนที่เพิ่ม (หน้าไหนก็ได้)</span>
-        <Button size="sm" variant="ghost" className="-my-1 h-6 px-1.5 text-[11px]" onPress={() => this.setState({ addingTo: null })}>ยกเลิก</Button>
-      </span> : <Button size="sm" variant="ghost" className="h-6 justify-self-start px-1.5 text-[11px]" isDisabled={more.length >= MAX_MORE_BOXES}
-        aria-label={`เพิ่มส่วนของ ${name}`} onPress={() => this.setState({ addingTo: { regionId: region.id, side } })}>
-        <Plus size={12} aria-hidden="true" />เพิ่มส่วน <span className="text-muted">(ข้อความหัวข้อนี้อยู่หลายที่)</span></Button>}
+      </div>}
+      {adding && <div className="flex items-center gap-1.5 text-[11px] text-foreground" aria-live="polite">
+        <SquareDashedMousePointer size={13} aria-hidden="true" className="shrink-0 text-accent" />
+        <span className="min-w-0 flex-1">ลากบน {name} ทางขวา ตรงข้อความส่วนที่เพิ่ม (หน้าไหนก็ได้)</span>
+        <Button size="sm" variant="ghost" className="-my-1 h-6 shrink-0 px-1.5 text-[11px]" onPress={() => this.setState({ addingTo: null })}>ยกเลิก</Button>
+      </div>}
     </div>;
   }
 
@@ -407,10 +420,11 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
         aria-live="polite"><Spinner size="sm" />ไฟล์สแกน: กำลังอ่านกรอบนี้ซ้ำให้ชัดขึ้น…</p>}
       {problem && <p className="flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
         <TriangleAlert size={13} aria-hidden="true" className="shrink-0" />ต่อไป: {problem}</p>}
-      <div className="grid grid-cols-2 gap-2">
+      <section className="grid gap-1.5" aria-label="กรอบที่คลุม">
+        <h4 className="text-xs font-semibold text-muted">ค่าที่อ่านได้ในกรอบ</h4>
         {this.renderSide(region, "si")}
         {this.renderSide(region, "bl")}
-      </div>
+      </section>
       <div className="grid gap-1.5">
         <h4 className="text-xs font-semibold text-muted">กฎของกรอบนี้ <span className="font-normal">· ป้ายขวาคือผลกับคู่ตัวอย่างนี้</span></h4>
         <ol className="grid gap-1.5">{region.rules.map((rule, at) => this.renderRule(region, rule, at))}</ol>
@@ -483,7 +497,7 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
     const problems = this.problems();
     return <div className="grid min-h-0 gap-4 lg:grid-cols-[27rem_minmax(0,1fr)]">
       <div className="flex min-h-0 flex-col gap-3 lg:sticky lg:top-[4.5rem] lg:max-h-[calc(100dvh-5.5rem)]">
-        <div className="grid min-h-0 content-start gap-3 overflow-y-auto pr-1">
+        <div className="grid min-h-0 min-w-0 content-start gap-3 overflow-y-auto overflow-x-hidden pr-1">
           {this.renderSteps()}
           {this.renderCarrier()}
           <section aria-labelledby="regions-title" className="grid gap-2">

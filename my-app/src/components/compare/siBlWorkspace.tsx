@@ -8,7 +8,6 @@ import type { SiBlCheck, SiBlDiffPart, SiBlResult, SiBlStatus } from "@/core/mod
 import { PdfFrame } from "@/components/compare/pdfFrame";
 import { SiBlReadingReview } from "@/components/compare/siBlReadingReview";
 import { SiBlChangeList } from "@/components/compare/siBlChangeList";
-import { SiBlStepReview } from "@/components/compare/siBlStepReview";
 import { BlForms } from "@/core/services/compare/blForms";
 import { SiBlCorrectionService } from "@/core/services/compare/siBlCorrection.service";
 import { Button, Checkbox, ProgressBar, SearchField, SegmentedControl, Separator, Toolbar } from "@/components/ui";
@@ -44,9 +43,7 @@ type SiBlWorkspaceProps = {
 
 type SiBlWorkspaceState = { filter: Filter; query: string; activeCheckId: string | null; activeSource: PdfSide | null; readingOpen: boolean; rulesOpen: boolean; listWidth: number;
   /** The check just copied, for a moment's "คัดลอกแล้ว". */
-  copiedId: string | null;
-  /** "step": the flagged checks one at a time with "ถูกต้อง" / "ต้องแก้" (the default); "list": every check as cards. */
-  mode: "step" | "list" };
+  copiedId: string | null };
 
 export const STATUS_TEXT: Record<SiBlStatus, string> = {
   conflict: "ไม่ตรงกัน", missing: "ไม่พบใน BL", review: "ให้คนตรวจ", matched: "ตรงกัน",
@@ -91,8 +88,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     super(props);
     const counts = this.summary.count(props.result);
     const filter: Filter = counts.conflict + counts.missing ? "issues" : counts.review ? "review" : "all";
-    this.state = { filter, query: "", activeCheckId: null, activeSource: null, readingOpen: false, rulesOpen: false, listWidth: LIST_WIDTH.initial, copiedId: null,
-      mode: SiBlCorrectionService.toDecide(props.result.checks).length ? "step" : "list" };
+    this.state = { filter, query: "", activeCheckId: null, activeSource: null, readingOpen: false, rulesOpen: false, listWidth: LIST_WIDTH.initial, copiedId: null };
   }
 
   componentDidMount() {
@@ -248,7 +244,9 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
           <span className={`text-xs font-semibold uppercase tracking-wide ${done ? "text-green-700" : tone.color}`}>
             {number}. {done ? "ตรวจแล้ว" : STATUS_TEXT[check.status]}
           </span>
-          <Icon size={14} aria-hidden="true" className={`ml-auto shrink-0 ${done ? "text-green-600" : tone.color}`} />
+          {check.verdict && <span className={`ml-auto rounded-full px-1.5 text-[10px] font-semibold leading-4 ${check.verdict === "ok"
+            ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>{check.verdict === "ok" ? "✓ ถูกต้อง" : "✕ ต้องแก้"}</span>}
+          <Icon size={14} aria-hidden="true" className={`${check.verdict ? "" : "ml-auto"} shrink-0 ${done ? "text-green-600" : tone.color}`} />
         </div>
         <p className="flex items-center gap-2 text-sm font-medium text-foreground">
           {/* The check's colour on both PDFs. */}
@@ -296,8 +294,6 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
       <div className="grid gap-2 border-b border-separator px-3 pb-3 pt-2.5">
         <h2 className="flex items-baseline justify-between gap-2 text-sm font-semibold">
           <span>รายการตรวจ <span className="text-xs font-normal text-muted">{result.checks.length} หัวข้อ</span></span>
-          {SiBlCorrectionService.toDecide(result.checks).length > 0 && <Button size="sm" variant="secondary"
-            onPress={() => this.setState({ mode: "step" })}>ตรวจทีละข้อ</Button>}
         </h2>
         <SegmentedControl aria-label="แสดงเฉพาะ" value={filter}
           onChange={id => this.setState({ filter: id, activeCheckId: null, activeSource: null })}
@@ -327,6 +323,14 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
         </ListBox>}
       </div>
       <div className="grid gap-2 border-t border-separator px-3 py-2">
+        {active && SiBlCorrectionService.toDecide([active]).length > 0 && <div className="grid grid-cols-2 gap-2" role="group"
+          aria-label={`ผลของหัวข้อ ${index + 1}`}>
+          <Button size="sm" variant={active.verdict === "ok" ? "primary" : "outline"} aria-pressed={active.verdict === "ok"}
+            className={active.verdict === "ok" ? "bg-green-600 text-white" : ""}
+            onPress={() => this.props.onDecide(active.id, active.verdict === "ok" ? null : "ok")}><Check size={15} aria-hidden="true" />ถูกต้อง</Button>
+          <Button size="sm" variant={active.verdict === "fix" ? "danger" : "outline"} aria-pressed={active.verdict === "fix"}
+            onPress={() => this.props.onDecide(active.id, active.verdict === "fix" ? null : "fix")}><X size={15} aria-hidden="true" />ต้องแก้</Button>
+        </div>}
         {active && <div className="flex flex-wrap items-center justify-between gap-2">
           {active.manual ? <Checkbox isSelected={Boolean(active.reviewed)} onChange={() => onToggleReviewed(active.id)}>
             หัวข้อ {index + 1} ตรวจแล้ว
@@ -358,15 +362,15 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     </aside>;
   }
 
-  /** A toolbar button: icon over a short label. */
   /** True for a check tied to a place on the BL: a template region, or a field the reader looks for in a box. */
   private static fixable(checkId: string): boolean {
     return checkId.startsWith("tpl:") || BlForms.teachable(checkId);
   }
 
+  /** A toolbar button: a small icon beside a short label. */
   private static action(icon: ReactNode, label: string, onPress: () => void, isDisabled = false) {
-    return <Button variant="ghost" onPress={onPress} isDisabled={isDisabled}
-      className="h-auto min-w-[4.5rem] flex-col gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium leading-tight text-muted hover:text-foreground">
+    return <Button size="sm" variant="ghost" onPress={onPress} isDisabled={isDisabled}
+      className="h-8 gap-1.5 rounded-lg px-2 text-xs font-medium text-muted hover:text-foreground">
       {icon}{label}
     </Button>;
   }
@@ -378,37 +382,19 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     // The PDFs outline only the checks in the chosen tab (search does not hide outlines).
     // Highlights are built from every check so each one keeps its color across tabs.
     const checks = result.checks;
-    const step = this.state.mode === "step";
-    const statuses = step ? FILTERS.find(option => option.id === "all")!.statuses.filter(status => status !== "matched") :
-      FILTERS.find(option => option.id === this.state.filter)!.statuses;
+    const statuses = FILTERS.find(option => option.id === this.state.filter)!.statuses;
     const inTab = new Set(checks.filter(check => statuses.includes(check.status)).map(check => check.id));
     const highlightsFor = (side: PdfSide) => this.highlights.forSide(checks, side).filter(h => inTab.has(h.checkId));
     const list = this.visible();
     const index = list.findIndex(check => check.id === activeCheckId);
     const action = SiBlWorkspace.action;
     return <section id="compare-results" aria-label="ผลการตรวจ"
-      className="flex flex-col bg-surface xl:h-[calc(100dvh-3.5rem)]">
-      <header className="grid justify-items-center gap-1 border-b border-separator px-2 pb-2 pt-1">
-        <Toolbar aria-label="เครื่องมือผลตรวจ" className="flex flex-wrap items-center justify-center gap-0.5">
-          {action(<RotateCcw size={19} aria-hidden="true" />, "ตรวจใหม่", onRestart)}
-          {action(<Download size={19} aria-hidden="true" />, "ดาวน์โหลดรายงาน", onDownload)}
-          {action(<ScanSearch size={19} aria-hidden="true" />, "ระบบอ่านอะไรได้", () => this.setState({ readingOpen: true }))}
-          {this.props.onReportMissed && action(<Flag size={19} aria-hidden="true" />, "ระบบไม่ได้แจ้ง", this.props.onReportMissed)}
-          {onTeachForm && action(<SquareDashedMousePointer size={19} aria-hidden="true" />,
-            result.blForm?.template ? "แก้แม่แบบสายเรือ" : "สอนแม่แบบสายเรือ", onTeachForm)}
-          {rules && <Button variant="ghost" aria-pressed={rulesOpen} onPress={() => this.setState({ rulesOpen: !rulesOpen })}
-            className={`relative h-auto min-w-[4.5rem] flex-col gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium leading-tight hover:text-foreground ${rulesOpen ? "bg-accent-soft text-accent" : "text-muted"}`}>
-            <ListChecks size={19} aria-hidden="true" />กฎการตรวจ
-            <span className="absolute right-1.5 top-0.5 rounded-full bg-accent px-1.5 text-[10px] leading-4 text-white">{rules.count}</span>
-          </Button>}
-          <Separator orientation="vertical" className="mx-1 h-10" />
-          {action(<ChevronUp size={19} aria-hidden="true" />, "หัวข้อก่อนหน้า", () => this.step(-1), !list.length || index === 0)}
-          {action(<ChevronDown size={19} aria-hidden="true" />, "หัวข้อถัดไป", () => this.step(1), !list.length || index === list.length - 1)}
-        </Toolbar>
-        <div className="flex max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-1 text-center text-xs text-muted">
-          <p className="min-w-0 max-w-[40rem] truncate">{context}</p>
-          <Separator orientation="vertical" className="hidden h-3.5 sm:block" />
-          <ul className="flex flex-wrap items-center justify-center gap-3 text-[11px]" aria-label="วิธีอ่านไฮไลต์">
+      className="flex min-w-0 flex-col overflow-x-hidden bg-surface xl:h-[calc(100dvh-3.5rem)]">
+      {/* One row: what is compared and how to read the marks on the left, the actions on the right. */}
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-separator px-3 py-2">
+        <div className="grid min-w-0 flex-1 gap-1">
+          <p className="truncate text-sm font-medium text-foreground">{context}</p>
+          <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted" aria-label="วิธีอ่านไฮไลต์">
             <li className="flex items-center gap-1.5">
               <span aria-hidden="true" className="flex">
                 {[0, 1, 2].map(i => <span key={i} style={{ backgroundColor: SiBlHighlightService.colorOf(i) }} className="size-2 rounded-[2px]" />)}
@@ -421,13 +407,31 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
             </li>)}
           </ul>
         </div>
+        <Toolbar aria-label="เครื่องมือผลตรวจ" className="flex flex-wrap items-center gap-0.5">
+          {action(<RotateCcw size={15} aria-hidden="true" />, "ตรวจใหม่", onRestart)}
+          {action(<Download size={15} aria-hidden="true" />, "ดาวน์โหลดรายงาน", onDownload)}
+          {action(<ScanSearch size={15} aria-hidden="true" />, "ระบบอ่านอะไรได้", () => this.setState({ readingOpen: true }))}
+          {this.props.onReportMissed && action(<Flag size={15} aria-hidden="true" />, "ระบบไม่ได้แจ้ง", this.props.onReportMissed)}
+          {onTeachForm && action(<SquareDashedMousePointer size={15} aria-hidden="true" />,
+            result.blForm?.template ? "แก้แม่แบบสายเรือ" : "สอนแม่แบบสายเรือ", onTeachForm)}
+          {rules && <Button size="sm" variant="ghost" aria-pressed={rulesOpen} onPress={() => this.setState({ rulesOpen: !rulesOpen })}
+            className={`h-8 gap-1.5 rounded-lg px-2 text-xs font-medium hover:text-foreground ${rulesOpen ? "bg-accent-soft text-accent" : "text-muted"}`}>
+            <ListChecks size={15} aria-hidden="true" />กฎการตรวจ
+            <span className="rounded-full bg-accent px-1.5 text-[10px] leading-4 text-white">{rules.count}</span>
+          </Button>}
+          <Separator orientation="vertical" className="mx-1 h-5" />
+          <Button size="sm" variant="ghost" isIconOnly aria-label="หัวข้อก่อนหน้า" className="size-8 min-w-0 text-muted"
+            isDisabled={!list.length || index === 0} onPress={() => this.step(-1)}><ChevronUp size={17} aria-hidden="true" /></Button>
+          <Button size="sm" variant="ghost" isIconOnly aria-label="หัวข้อถัดไป" className="size-8 min-w-0 text-muted"
+            isDisabled={!list.length || index === list.length - 1} onPress={() => this.step(1)}><ChevronDown size={17} aria-hidden="true" /></Button>
+        </Toolbar>
       </header>
       {result.blForm?.template && <div role="status"
-        className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-900">
-        <SquareDashedMousePointer size={16} aria-hidden="true" className="shrink-0 text-sky-600" />
-        <span>ตรวจตามแม่แบบสายเรือ {result.blForm.name}: {result.blForm.template.regions} กรอบที่สอนไว้ (และคำสะกด อีเมล เบอร์โทรทั้งใบ) ช่องอื่นไม่ได้ตรวจ</span>
-        {result.blForm.template.siDiffers && <span className="font-medium text-amber-800">
-          · SI ใบนี้หน้าตาไม่เหมือน SI ตัวอย่าง ข้อที่ไม่ผ่านจะให้คนดูแทน</span>}
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-sky-200 bg-sky-50 px-3 py-1.5 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/50 dark:text-sky-200">
+        <SquareDashedMousePointer size={14} aria-hidden="true" className="shrink-0 text-sky-600" />
+        <span><b className="font-semibold">แม่แบบ {result.blForm.name}</b> · ตรวจ {result.blForm.template.regions} กรอบที่สอนไว้ และกฎทั้งใบ (คำสะกด อีเมล เบอร์โทร ฯลฯ) · ช่องอื่นไม่ได้ตรวจ</span>
+        {result.blForm.template.siDiffers && <span className="flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
+          <TriangleAlert size={12} aria-hidden="true" />SI ใบนี้หน้าตาไม่เหมือน SI ตัวอย่าง ข้อที่ไม่ผ่านจะให้คนดูแทน</span>}
       </div>}
       {result.blForm && !result.blForm.known && !result.blForm.template && <div role="status"
         className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
@@ -441,11 +445,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
       </div>}
       <div className={`grid min-h-0 flex-1 ${rulesOpen ? "xl:grid-cols-[var(--list-width)_minmax(0,1fr)_minmax(0,1fr)_22rem]" : "xl:grid-cols-[var(--list-width)_minmax(0,1fr)_minmax(0,1fr)]"}`}
         style={{ "--list-width": `${this.state.listWidth}px` } as React.CSSProperties}>
-        {step ? <SiBlStepReview checks={checks} activeCheckId={activeCheckId} referenceName={this.referenceName} statusText={STATUS_TEXT}
-          renderValue={(check, side) => this.renderValue(check, side)} onSelect={id => this.setState({ activeCheckId: id, activeSource: null })}
-          onDecide={this.props.onDecide} onShowList={() => this.setState({ mode: "list" })} onReportMisread={this.props.onReportMisread}
-          onFixBox={this.props.onFixBox} /> :
-          this.renderSidebar()}
+        {this.renderSidebar()}
         <PdfFrame file={siFile} title="SI" badge={this.referenceName} highlights={highlightsFor("SI")}
           activeCheckId={activeCheckId} activeSource={activeSource} onHighlightSelect={this.select} />
         <PdfFrame file={blFile} title="BL" highlights={highlightsFor("BL")} editable
