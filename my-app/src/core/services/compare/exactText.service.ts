@@ -40,8 +40,11 @@ export class ExactTextService {
     return a.page === b.page && Math.abs((a.y + a.height / 2) - (b.y + b.height / 2)) < Math.min(a.height, b.height) * 0.5 && b.x > a.x;
   }
 
-  /** Two items on one line are separate words only when there is room for a space between them. */
+  /** Two items on one line are separate words only when there is room for a space between them (text layer). */
   private static spaced(a: LayoutItem, b: LayoutItem): boolean {
+    // OCR gives one item per word, so two items are two words; their boxes may overlap ("UTHIT" read
+    // wider than its ink and "2" over it on a scan), which must not glue them into "UTHIT2".
+    if (!a.fontName && !b.fontName) return true;
     const charWidth = a.width / Math.max(1, a.text.length);
     return b.x - (a.x + a.width) > charWidth * 0.3;
   }

@@ -48,9 +48,19 @@ export class OcrBoxes {
     return { si: place("si", si, siTitles), bl: place("bl", bl, blTitles) };
   }
 
+  /** True when two words sit on the same spot: they overlap across, and over half the shorter one's height. */
+  private static overlap(a: PageRect, b: PageRect): boolean {
+    const across = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    const down = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    return across > 0 && down > Math.min(a.height, b.height) / 2;
+  }
+
   /**
-   * The page with a box read again: the words whose middle is in the box give way to `words`, when those hold
-   * at least as many letters and figures (a reading that found less leaves the page as it was).
+   * The page with a box read again, word by word. What the box reading found where the page reading had nothing
+   * is added (the words a whole-page reading drops in a printed frame). Where both read something, words on the
+   * same spot are taken together, and the box reading's are used only when they hold more letters and figures
+   * ("A" → "PENANG,MALAYSIA"). As many is no better: the page reading stays ("44,544.00" is not given up for
+   * "AA BAA AN", nor "BDP" for "BOP"), since a cut-out box reads small print worse as often as better.
    */
   static replace(page: OcrPageModel, box: OcrBox, words: OcrBoxWord[]): OcrPageModel {
     if (box.page !== page.page || !words.length) return page;
@@ -62,10 +72,38 @@ export class OcrBoxes {
     };
     const items = page.textItems ?? [];
     const before = items.filter(inside);
-    if (letters(words.map(word => word.text).join("")) < letters(before.map(item => item.text).join(""))) return page;
-    const text = words.map(word => word.text).join(" ");
+    const rectOf = (item: (typeof items)[number]): PageRect => ({ x: item.x, y: item.y, width: item.width ?? 0, height: item.height ?? 0 });
+    // Words on the same spot, both readings together: joined while any word of one overlaps a word of the other.
+    const groups: { page: typeof before; box: OcrBoxWord[] }[] = [];
+    const seen = new Set<OcrBoxWord>();
+    for (const start of words) {
+      if (seen.has(start)) continue;
+      const group = { page: [] as typeof before, box: [start] };
+      seen.add(start);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const item of before) {
+          if (group.page.includes(item) || !group.box.some(word => OcrBoxes.overlap(rectOf(item), word.rect))) continue;
+          group.page.push(item);
+          grew = true;
+        }
+        for (const word of words) {
+          if (seen.has(word) || !group.page.some(item => OcrBoxes.overlap(rectOf(item), word.rect))) continue;
+          group.box.push(word);
+          seen.add(word);
+          grew = true;
+        }
+      }
+      groups.push(group);
+    }
+    const count = (texts: string[]) => letters(texts.join(""));
+    const taken = groups.filter(group => count(group.box.map(word => word.text)) > count(group.page.map(item => item.text)));
+    if (!taken.length) return page;
+    const dropped = new Set(taken.flatMap(group => group.page));
+    const added = taken.flatMap(group => group.box);
+    const text = added.map(word => word.text).join(" ");
     return { ...page,
-      textItems: [...items.filter(item => !inside(item)), ...words.map(word => ({ text: word.text, ...word.rect }))],
+      textItems: [...items.filter(item => !dropped.has(item)), ...added.map(word => ({ text: word.text, ...word.rect }))],
       // The page text names the carrier and its keywords: what was found here is added to it.
       text: page.text.includes(text) ? page.text : `${page.text}\n${text}` };
   }

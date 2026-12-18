@@ -335,6 +335,19 @@ export class TemplateRules {
   }
 
   /**
+   * An SI box with no text, on a field with a default (the shipper: the company letterhead is a picture, with
+   * no text to read): the default stands for it, as in the reader's own comparison.
+   */
+  static siDefault(region: TemplateRegion, read: { value: FieldValue; box: Located } | null): { value: FieldValue; box: Located } | null {
+    if (read?.value.run.text.trim()) return read;
+    const fallback = SI_BL_FIELDS.find(field => field.id === TemplateRules.fieldOf(region.label))?.si.defaultValue;
+    const side = region.si;
+    const box = read?.box ?? (side ? { page: side.page, rect: { x: side.x, y: side.y, width: side.width, height: side.height } } : undefined);
+    if (!fallback || !box) return read;
+    return { value: { run: { text: fallback, spans: [] }, page: box.page, located: [box] }, box };
+  }
+
+  /**
    * The field a region is on, from the name the admin gave it ("Notify party", "Gross", "Marks Logo"), or
    * "template" for a name of no field. A check's label is its region's name, then " · " and the rule's.
    */

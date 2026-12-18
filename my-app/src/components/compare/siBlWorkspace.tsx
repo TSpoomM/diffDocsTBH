@@ -15,7 +15,7 @@ import { SiBlHighlightService } from "@/core/services/compare/siBlHighlight.serv
 import { SiBlSummaryService } from "@/core/services/compare/siBlSummary.service";
 
 /** Which checks the list (and the PDFs) show. */
-type Filter = "issues" | "review" | "matched" | "all";
+type Filter = "issues" | "matched" | "all";
 
 type SiBlWorkspaceProps = {
   result: SiBlResult;
@@ -56,8 +56,7 @@ const STATUS_TONE: Record<SiBlStatus, { sign: string; badge: string; text: strin
   matched: { sign: "✓", badge: "bg-green-600", text: "text-green-700" },
 };
 const FILTERS: { id: Filter; label: string; statuses: SiBlStatus[] }[] = [
-  { id: "issues", label: "ต้องแก้", statuses: ["conflict", "missing"] },
-  { id: "review", label: "ให้คนตรวจ", statuses: ["review"] },
+  { id: "issues", label: "ต้องแก้", statuses: ["conflict", "missing", "review"] },
   { id: "matched", label: "ตรงกัน", statuses: ["matched"] },
   { id: "all", label: "ทั้งหมด", statuses: ["conflict", "missing", "review", "matched"] },
 ];
@@ -87,7 +86,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
   constructor(props: SiBlWorkspaceProps) {
     super(props);
     const counts = this.summary.count(props.result);
-    const filter: Filter = counts.conflict + counts.missing ? "issues" : counts.review ? "review" : "all";
+    const filter: Filter = counts.conflict + counts.missing + counts.review ? "issues" : "all";
     this.state = { filter, query: "", activeCheckId: null, activeSource: null, readingOpen: false, rulesOpen: false, listWidth: LIST_WIDTH.initial, copiedId: null };
   }
 
@@ -389,7 +388,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
     const index = list.findIndex(check => check.id === activeCheckId);
     const action = SiBlWorkspace.action;
     return <section id="compare-results" aria-label="ผลการตรวจ"
-      className="flex min-w-0 flex-col overflow-x-hidden bg-surface xl:h-[calc(100dvh-3.5rem)]">
+      className="flex min-w-0 flex-col overflow-x-hidden bg-surface xl:h-[calc(100dvh-var(--nav-h))]">
       {/* One row: what is compared and how to read the marks on the left, the actions on the right. */}
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-separator px-3 py-2">
         <div className="grid min-w-0 flex-1 gap-1">
@@ -401,7 +400,7 @@ export class SiBlWorkspace extends Component<SiBlWorkspaceProps, SiBlWorkspaceSt
               </span>
               สีเดียวกัน = หัวข้อเดียวกัน
             </li>
-            {(["conflict", "missing", "review"] as SiBlStatus[]).map(status => <li key={status} className="flex items-center gap-1">
+            {(["conflict", "missing"] as SiBlStatus[]).map(status => <li key={status} className="flex items-center gap-1">
               <span aria-hidden="true" className={`grid size-3.5 place-items-center rounded-full text-[9px] leading-none text-white ${STATUS_TONE[status].badge}`}>{STATUS_TONE[status].sign}</span>
               {STATUS_TEXT[status]}
             </li>)}

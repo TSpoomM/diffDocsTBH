@@ -20,7 +20,8 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
   { id: "shipper", label: "Shipper", kind: "text",
     si: { labels: ["SHIPPER"], defaultValue: COMPANY_SHIPPER },
     // Found by its SI value on a BL with no printed titles (the SI value is the company address when the SI has none).
-    bl: { labels: ["SHIPPER EXPORTER", "SHIPPER"], searchSiValue: true } },
+    // DAHNAY titles the box "Consignor" (multimodal transport document).
+    bl: { labels: ["SHIPPER EXPORTER", "SHIPPER", "CONSIGNOR"], searchSiValue: true } },
   { id: "consignee", label: "Consignee", kind: "text",
     si: { labels: ["CONSIGNEE"] }, bl: { labels: ["CONSIGNEE"] } },
   { id: "notify", label: "Notify party", kind: "text",
@@ -44,7 +45,8 @@ export const SI_BL_FIELDS: SiBlFieldDef[] = [
   { id: "delivery", label: "Place of delivery", kind: "text", ignore: ["PORT", "CY"], optionalOnBl: true,
     si: { labels: ["PLACE OF DELIVERY"], sameAs: "discharge" }, bl: { labels: ["PLACE OF DELIVERY"] } },
   { id: "freight", label: "Freight term", kind: "choice",
-    si: { labels: ["FREIGHT TERM", "FREIGHT"] }, bl: { patterns: [/\bFREIGHT\s+(PREPAID|COLLECT)\b/i] } },
+    // DAHNAY writes "FREIGHT TO COLLECT".
+    si: { labels: ["FREIGHT TERM", "FREIGHT"] }, bl: { patterns: [/\bFREIGHT\s+(?:TO\s+)?(PREPAID|COLLECT)\b/i] } },
   // The SI states the date it asks for; the carrier prints the date the cargo was actually laden.
   // Reviewers accept a later laden date (XN.214: SI 27 MAR, BL 28 MAR), so a difference is a question.
   { id: "onboard", label: "On board date", kind: "date",

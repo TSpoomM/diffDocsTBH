@@ -43,7 +43,7 @@ export class CarrierTemplateService {
 
   /** The region on the sample: each side's text (all its boxes, in order) and each rule's verdict. */
   preview(region: TemplateRegion): RegionPreview {
-    const si = CarrierTemplateService.read(TemplateBoxes.sideBoxes(region, "si"), this.si);
+    const si = TemplateRules.siDefault(region, CarrierTemplateService.read(TemplateBoxes.sideBoxes(region, "si"), this.si));
     const bl = CarrierTemplateService.read(TemplateBoxes.sideBoxes(region, "bl"), this.bl);
     return { si: si ? si.value.run.text.trim() : null, bl: bl ? bl.value.run.text.trim() : null,
       checks: TemplateRules.checks(region, { si: si?.value ?? null, bl: bl?.value ?? null, siBox: si?.box, blBox: bl?.box }, false) };

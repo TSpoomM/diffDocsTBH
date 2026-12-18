@@ -341,7 +341,10 @@ export class SiBlComparerService {
     const ocr = SiBlComparerService.isOcr(found.vessel.run);
     const siVesselKey = SiBlValueService.vessel(siVessel.run.text) ?? "";
     const blVesselKey = SiBlValueService.vessel(found.vessel.run.text) ?? "";
-    const vesselStatus: SiBlStatus = siVesselKey === blVesselKey ? "matched" : "conflict";
+    // The carrier prints the vessel the cargo actually went on (a feeder, a later voyage), not always the SI's:
+    // a different vessel is told, not flagged. The line itself, its port and its date are what reviewers ask for.
+    const vesselDiffers = siVesselKey !== blVesselKey;
+    const vesselStatus: SiBlStatus = "matched";
     // A notation without "AT <port>" names the vessel only; the port of loading box is checked on its own.
     const port = found.port ? SiBlComparerService.diffStatus(SiBlValueService.diff(SiBlValueService.tokens(siPort.run.text, ["PORT"]),
       SiBlValueService.tokens(found.port.run.text, ["PORT"])), ocr) : { status: "matched" as SiBlStatus, ocrDoubt: false };
@@ -358,7 +361,7 @@ export class SiBlComparerService {
     const marked = wrong.length ? wrong : [{ name: "Vessel", located: siVessel.located }, { name: "Port of loading", located: siPort.located }];
     return [SiBlComparerService.check({ id, label, siLabel: siLabel(marked.map(part => part.name)), expected, expectedFrom, status,
       actual: `SHIPPED ON BOARD BY ${found.vessel.run.text.trim()}${found.port ? ` AT ${found.port.run.text.trim()}` : ""}`,
-      note: SiBlComparerService.joinNotes(vesselStatus === "conflict" ? `ชื่อเรือ/เที่ยวเรือไม่ตรงกับ${ref.name}` : undefined,
+      note: SiBlComparerService.joinNotes(vesselDiffers ? `ชื่อเรือ/เที่ยวเรือต่างจาก${ref.name} (สายเรือพิมพ์เรือที่ขึ้นจริง ไม่นับเป็นข้อผิด)` : undefined,
         port.status === "conflict" ? `ท่าเรือต้นทางไม่ตรงกับ${ref.name}` : undefined,
         port.ocrDoubt ? SiBlComparerService.OCR_NOTE : undefined, found.port ? undefined : "BL ไม่ได้ระบุท่าเรือในข้อความนี้ (ระบุแค่ชื่อเรือ)",
         undated ? `ข้อความนี้ไม่มีวันที่ขึ้นเรือ และช่องวันที่ On board ก็ว่าง แต่${ref.name} ขอให้ BL แสดงวันที่ ON BOARD โปรดให้สายเรือเติม (เช่น ON XX NOV 2026)` : undefined) },
@@ -763,8 +766,9 @@ export class SiBlComparerService {
         const run = DocLayoutService.joinRuns(lines.map(segment => segment.run));
         used.push(...run.spans.map(span => span.item));
         const seen = lines.slice(0, 3).map(segment => segment.text.trim()).join(" / ") + (lines.length > 3 ? " / …" : "");
-        return SiBlComparerService.check({ ...base, actual: run.text.trim(), status: "review",
-          note: `ระบบเห็นว่า: ${seen} (เจอคำว่า ${keyword}) · โปรดตรวจว่าถูกต้อง แล้วติ๊ก “ตรวจแล้ว”` }, 1,
+        // Found: the BL carries it ("ตรงกัน"); the line is pointed at for anyone who wants to read the figures.
+        return SiBlComparerService.check({ ...base, manual: undefined, actual: run.text.trim(), status: "matched",
+          note: `พบใน BL: ${seen} (เจอคำว่า ${keyword})` }, 1,
         { si: [], bl: DocLayoutService.locateAll(run) });
       }
       // The wording may be a box title ("(7) FOR DELIVERY OF GOODS PLEASE APPLY TO:"): then the box under it is the answer.
@@ -775,8 +779,8 @@ export class SiBlComparerService {
         const run = DocLayoutService.joinRuns(content.map(segment => segment.run));
         used.push(...run.spans.map(span => span.item));
         const seen = content.slice(0, 3).map(segment => segment.text.trim()).join(" / ") + (content.length > 3 ? " / …" : "");
-        return SiBlComparerService.check({ ...base, actual: run.text.trim(), status: "review",
-          note: `ระบบเห็นว่า: ${seen} (ในช่อง ${heading.text.trim()}) · โปรดตรวจว่าถูกต้อง แล้วติ๊ก “ตรวจแล้ว”` }, 1,
+        return SiBlComparerService.check({ ...base, manual: undefined, actual: run.text.trim(), status: "matched",
+          note: `พบใน BL: ${seen} (ในช่อง ${heading.text.trim()})` }, 1,
         { si: [], bl: DocLayoutService.locateAll(run) });
       }
       return SiBlComparerService.check({ ...base, actual: "", status: "missing", manual: undefined,
@@ -865,6 +869,10 @@ export class SiBlComparerService {
         const endsLine = match.index! + match[0].length >= segment.text.trimEnd().length;
         const next = endsLine ? below(segment)?.text.trim().split(/\s+/)[0] ?? "" : "";
         if (next && !next.includes("@") && /^\.?[A-Z0-9-]*\.[A-Z]{2,}/i.test(next)) continue;
+        // On a scan OCR may read the dot as a speck of its own, leaving "NAME@COMPANY COM": the ending
+        // printed right after the address is still its domain.
+        const after = segment.text.slice(match.index! + match[0].length);
+        if (SiBlComparerService.isOcr(segment.run) && /^\s?\.?\s?(?:COM|NET|ORG|CO|GOV|EDU)(?:\.[A-Z]{2})?\b/i.test(after)) continue;
         if (!found.some(entry => entry.address === match[0])) found.push({ address: match[0], segment });
       }
     }
@@ -1032,10 +1040,9 @@ export class SiBlComparerService {
    */
   /**
    * A comparison by the carrier template an admin taught: each covered region is read on the SI and the BL
-   * and checked by its own rules, in place of the reader's guess for the field the region is on. Everything
-   * else of the full comparison (`base`) stays: the fields no region covers, and the rules of the edit sheets
-   * that are not one box (blank goods headings, the on-board notation, CBM, free time, container totals,
-   * spelling, e-mails, phone codes, the checklist and wording the BL must or must not carry).
+   * and checked by its own rules. Fields no region covers are not compared. The checks of the whole BL that
+   * are not one box stay from the full comparison (`base`): the on-board line, blank goods headings, CBM, free time, container
+   * totals, spelling, e-mails, phone codes, the checklist and wording the BL must or must not carry.
    */
   private compareByTemplate(si: OcrPageModel[], siDoc: SiDocument, blDoc: BlDocument, template: TaughtBlForm, base: SiBlResult): SiBlResult {
     const regions = template.regions ?? [];
@@ -1045,8 +1052,8 @@ export class SiBlComparerService {
     // Only what the admin drew is compared: a "**" at the end of a box is not followed elsewhere. Text that
     // carries on outside the box is taught as a box of its own (another region, or a continuation box).
     const regionChecks = regions.flatMap(region => {
-      const siRead = TemplateBoxes.readAll(TemplateBoxes.sideBoxes(region, "si"), siDoc.segments, siDoc.labels,
-        segment => this.siReader.valueOf(siDoc, segment));
+      const siRead = TemplateRules.siDefault(region, TemplateBoxes.readAll(TemplateBoxes.sideBoxes(region, "si"), siDoc.segments, siDoc.labels,
+        segment => this.siReader.valueOf(siDoc, segment)));
       const readBl = (overflow?: (segment: Segment) => boolean) => TemplateBoxes.readAll(TemplateBoxes.sideBoxes(region, "bl"), blDoc.segments, [...blDoc.headings],
         segment => blDoc.headings.has(segment) ? null : segment.run, BlFieldExtractorService.isPrintedTitle, overflow);
       const blRead = readBl();
@@ -1063,9 +1070,9 @@ export class SiBlComparerService {
           return { ...reading, bl: longer?.value ?? null, blBox: longer?.box };
         }));
     });
-    const covered = new Set(regions.map(region => TemplateRules.fieldOf(region.label)));
-    if (covered.has("marks") || covered.has("description")) covered.add("goods");
-    const kept = base.checks.filter(check => !(BOX_FIELD_IDS.has(check.id) && covered.has(check.id)));
+    // Only the boxes the admin drew are compared: a field with no region is not read at all (the template
+    // strip says "ช่องอื่นไม่ได้ตรวจ").
+    const kept = base.checks.filter(check => !BOX_FIELD_IDS.has(check.id));
     return { ...base, checks: [...regionChecks, ...kept],
       blForm: { ...base.blForm ?? BlForms.carrier([]), template: { regions: regions.length, siDiffers } } };
   }
@@ -1104,7 +1111,21 @@ export class SiBlComparerService {
   private static readonly TEXT_RULES = new Set<RegionRuleKind>(["same", "contains", "vessel", "number", "date"]);
 
   /** `useTemplate` false: the reader's own comparison, as for a carrier without a template (see compareByTemplate). */
+  /**
+   * Two answers only, as the reviewers work: a check either matches, or goes to "ต้องแก้". A check the
+   * readers could not settle on their own (a scanned BL's letters, a box set to be looked at by a person, a
+   * value the template's SI box did not hold) is a difference to look at, so it is listed with the conflicts,
+   * its note saying why.
+   */
   compare(si: OcrPageModel[], bl: OcrPageModel[], profile?: CompareProfile, useTemplate = true): SiBlResult {
+    const result = this.compareAll(si, bl, profile, useTemplate);
+    // The on-board date is the day the cargo was laden, which the carrier knows and the SI only asks for: it is
+    // not compared with the SI. That the BL shows a date is checked with the on-board line (onboardNotation).
+    return { ...result, checks: result.checks.filter(check => check.id !== "onboard")
+      .map(check => check.status === "review" ? { ...check, status: "conflict" } : check) };
+  }
+
+  private compareAll(si: OcrPageModel[], bl: OcrPageModel[], profile?: CompareProfile, useTemplate = true): SiBlResult {
     this.writing = { exact: { ignoreCase: Boolean(profile?.ignoreCase), ignorePunctuationSpace: Boolean(profile?.ignorePunctuationSpace) },
       ignoreThousands: Boolean(profile?.ignoreThousands), spellingWords: profile?.spellingWords ?? [] };
     const taught = useTemplate ? BlForms.taught(bl, profile?.blForms ?? []) : undefined;

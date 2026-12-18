@@ -1,9 +1,9 @@
 "use client";
 
 import { Component, createRef } from "react";
-import { Download, FileUp, FolderOpen, Pencil, RefreshCw, ScanText, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, Clock, Download, FileUp, FolderOpen, Layers, Lock, Pencil, RefreshCw, ScanText, SearchX, Trash2, Upload } from "lucide-react";
 import { CarrierTemplateEditor } from "@/components/compare/carrierTemplateEditor";
-import { Autocomplete, Button, Card, Chip, EmptyState, FileInput, Link, Modal, SegmentedControl, Select, Spinner, Table, Toast } from "@/components/ui";
+import { Autocomplete, Button, Chip, Disclosure, EmptyState, FileInput, Link, Modal, SearchField, SegmentedControl, Select, Toast } from "@/components/ui";
 import type { BlFormModel, TaughtBlForm, TemplateSample } from "@/core/models/compare/blForm.model";
 import type { OcrPageModel } from "@/core/models/compare/ocrPage.model";
 import type { SampleFileModel, SampleJobModel } from "@/core/models/compare/sample.model";
@@ -34,6 +34,38 @@ type Picking = {
 };
 
 const jobKey = (job: SampleJobModel) => `${job.carrier}/${job.job}`;
+
+type ListFilter = "all" | "rules" | "legacy";
+
+/** A few green-family gradients, picked per carrier so the cards don't all look the same. */
+const AVATAR_GRADIENTS = [
+  "from-emerald-500 to-teal-600",
+  "from-green-500 to-emerald-700",
+  "from-teal-500 to-cyan-600",
+  "from-lime-500 to-green-600",
+];
+
+function avatarGradient(name: string) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length];
+}
+
+/** "5 นาทีที่แล้ว", "3 วันที่แล้ว", or the date once it's more than a month old. */
+function relativeTime(iso: string) {
+  const seconds = (new Date(iso).getTime() - Date.now()) / 1000;
+  const format = new Intl.RelativeTimeFormat("th", { numeric: "auto" });
+  const steps: [Intl.RelativeTimeFormatUnit, number][] = [["second", 60], ["minute", 60], ["hour", 24], ["day", 30]];
+  let value = seconds;
+  for (const [unit, size] of steps) {
+    if (Math.abs(value) < size) return format.format(Math.round(value), unit);
+    value /= size;
+  }
+  return new Date(iso).toLocaleDateString("th-TH", { dateStyle: "medium" });
+}
+
+const sideLabel = (region: { si?: unknown; bl?: unknown }) =>
+  region.si && region.bl ? "SI ↔ BL" : region.si ? "SI" : "BL";
 const BL_KINDS: SampleFileModel["kind"][] = ["draft", "final"];
 
 type FormsPageState = {
@@ -48,6 +80,8 @@ type FormsPageState = {
   deleteTarget: BlFormModel | null;
   deleting: boolean;
   importing: boolean;
+  query: string;
+  filter: ListFilter;
 };
 
 /**
@@ -55,7 +89,7 @@ type FormsPageState = {
  * its rules once; every later comparison of that carrier's BL checks those regions only.
  */
 export default class FormsPage extends Component<object, FormsPageState> {
-  state: FormsPageState = { forms: [], loading: true, isAdmin: false, picking: null, jobs: [], editing: null, deleteTarget: null, deleting: false, importing: false };
+  state: FormsPageState = { forms: [], loading: true, isAdmin: false, picking: null, jobs: [], editing: null, deleteTarget: null, deleting: false, importing: false, query: "", filter: "all" };
   private readonly importInput = createRef<HTMLInputElement>();
 
   componentDidMount() {
@@ -220,39 +254,155 @@ export default class FormsPage extends Component<object, FormsPageState> {
     downloadTextFile("forms.json", JSON.stringify(forms, null, 2), "application/json");
   };
 
+  private visibleForms() {
+    const { forms, query, filter } = this.state;
+    const needle = query.trim().toLowerCase();
+    return forms.filter(form => {
+      const hasRules = Boolean(form.regions?.length);
+      if (filter === "rules" && !hasRules) return false;
+      if (filter === "legacy" && hasRules) return false;
+      if (!needle) return true;
+      return [form.carrier, ...form.keywords].some(text => text.toLowerCase().includes(needle));
+    });
+  }
+
+  private renderToolbar() {
+    const { forms, query, filter } = this.state;
+    const withRules = forms.filter(form => form.regions?.length).length;
+    const tabs: { id: ListFilter; label: string; count: number }[] = [
+      { id: "all", label: "ทั้งหมด", count: forms.length },
+      { id: "rules", label: "มีกฎแล้ว", count: withRules },
+      { id: "legacy", label: "แบบเดิม", count: forms.length - withRules },
+    ];
+    return <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div role="tablist" aria-label="กรองแม่แบบ" className="flex w-fit gap-1 rounded-xl bg-surface-secondary/80 p-1 ring-1 ring-separator">
+        {tabs.map(tab => {
+          const active = filter === tab.id;
+          return <button key={tab.id} type="button" role="tab" aria-selected={active}
+            className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-all ${active
+              ? "bg-surface text-foreground shadow-[0_1px_3px_rgb(6_78_59/0.12)] ring-1 ring-separator"
+              : "text-muted hover:text-foreground"}`}
+            onClick={() => this.setState({ filter: tab.id })}>
+            {tab.label}
+            <span className={`rounded-md px-1.5 text-xs tabular-nums ${active ? "bg-accent-soft text-accent-soft-foreground" : "bg-default text-muted"}`}>
+              {tab.count}
+            </span>
+          </button>;
+        })}
+      </div>
+      <SearchField className="sm:max-w-xs" label="ค้นหาสายเรือ" placeholder="ค้นหาสายเรือหรือคำที่ใช้จำ..." value={query}
+        onChange={value => this.setState({ query: value })} />
+    </div>;
+  }
+
+  private renderCard(form: BlFormModel) {
+    const { isAdmin } = this.state;
+    const regions = form.regions ?? [];
+    const rules = regions.reduce((sum, region) => sum + region.rules.length, 0);
+    const shownKeywords = form.keywords.slice(0, 3);
+    const moreKeywords = form.keywords.length - shownKeywords.length;
+    return <article key={form.id}
+      className="panel group flex flex-col gap-4 p-5 hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-[0_2px_4px_rgb(6_78_59/0.04),0_18px_40px_-18px_rgb(6_78_59/0.35)] motion-safe:transition-all">
+      <div className="flex items-start gap-3">
+        <span aria-hidden="true" className={`grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${avatarGradient(form.carrier)} text-sm font-bold text-white shadow-[0_6px_16px_-6px_rgb(5_150_105/0.6)]`}>
+          {form.carrier.slice(0, 2).toUpperCase()}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-base font-semibold tracking-tight text-foreground">{form.carrier}</h2>
+          {form.sample
+            ? <p className="truncate text-xs text-muted" title={`${form.sample.si}\n${form.sample.bl}`}>
+                สอนจากงาน {form.sample.si.split("/").slice(0, 2).join(" · ")}</p>
+            : <p className="text-xs text-muted">สอนจากไฟล์ที่เลือกเอง</p>}
+        </div>
+        {regions.length
+          ? <Chip color="success" variant="soft">มีกฎ</Chip>
+          : <Chip color="warning" variant="soft">แบบเดิม</Chip>}
+      </div>
+
+      {regions.length
+        ? <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-surface-secondary px-3 py-2">
+              <p className="text-lg font-bold tabular-nums text-foreground">{regions.length}</p>
+              <p className="text-xs text-muted">กรอบ</p>
+            </div>
+            <div className="rounded-xl bg-surface-secondary px-3 py-2">
+              <p className="text-lg font-bold tabular-nums text-foreground">{rules}</p>
+              <p className="text-xs text-muted">กฎที่ตรวจ</p>
+            </div>
+          </div>
+        : <div className="flex items-start gap-2 rounded-xl bg-warning-soft px-3 py-2.5 text-xs text-warning">
+            <AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <span>กรอบ BL {Object.keys(form.boxes).length} หัวข้อ ยังไม่มีกฎ ระบบตรวจแบบเดิม</span>
+          </div>}
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {shownKeywords.length
+          ? <>
+              {shownKeywords.map(keyword => <Chip key={keyword} variant="soft">{keyword}</Chip>)}
+              {moreKeywords > 0 && <span className="text-xs text-muted" title={form.keywords.slice(3).join(", ")}>+{moreKeywords}</span>}
+            </>
+          : <span className="text-xs text-muted">จำ BL จากชื่อสายเรือ</span>}
+      </div>
+
+      {regions.length > 0 && <Disclosure title={<span className="flex items-center gap-1.5"><Layers size={13} aria-hidden="true" />ดูกรอบและกฎ</span>}>
+        <ul className="grid gap-2">
+          {regions.map(region => <li key={region.id} className="rounded-lg border border-separator px-3 py-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-foreground">{region.label}</span>
+              <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent-soft-foreground">{sideLabel(region)}</span>
+            </div>
+            <p className="mt-1 text-muted">{region.rules.map(rule => TemplateRules.describe(rule)).join(" · ")}</p>
+          </li>)}
+        </ul>
+      </Disclosure>}
+
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-separator pt-3">
+        <span className="flex items-center gap-1.5 text-xs text-muted"
+          title={form.updatedAt ? new Date(form.updatedAt).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }) : undefined}>
+          <Clock size={13} aria-hidden="true" />
+          {form.updatedAt ? relativeTime(form.updatedAt) : "-"}
+        </span>
+        {isAdmin && <span className="flex items-center gap-1">
+          <Button size="sm" variant="ghost" className="text-accent hover:bg-accent-soft" onPress={() => this.open(form)}>
+            <Pencil size={14} aria-hidden="true" />แก้</Button>
+          <Button size="sm" variant="ghost" isIconOnly aria-label={`แก้แม่แบบ ${form.carrier} ด้วยไฟล์ตัวอย่างอื่น`}
+            className="text-muted hover:text-foreground" onPress={() => this.open(form, true)}><FolderOpen size={14} aria-hidden="true" /></Button>
+          <Button size="sm" variant="ghost" isIconOnly aria-label={`ลบแม่แบบ ${form.carrier}`}
+            className="text-muted hover:bg-danger-soft hover:text-danger" onPress={() => this.setState({ deleteTarget: form })}><Trash2 size={14} aria-hidden="true" /></Button>
+        </span>}
+      </div>
+    </article>;
+  }
+
   private renderList() {
     const { forms, loading, isAdmin } = this.state;
-    return <Card className="overflow-hidden !p-0" contentClassName="!p-0">
-      <Table<BlFormModel> aria-label="แม่แบบสายเรือ" items={loading ? [] : forms} getKey={form => form.id}
-        emptyContent={loading ? <div className="flex justify-center py-8"><Spinner label="กำลังโหลด..." /></div> :
-          <EmptyState icon={<ScanText size={20} strokeWidth={1.75} />} title="ยังไม่มีแม่แบบ"
-            description="สายเรือที่ยังไม่มีแม่แบบ ระบบตรวจจากชื่อหัวข้อช่องเองทุกหัวข้อ (เดา) · สายที่มีแม่แบบ หัวข้อที่สอนกรอบไว้ตรวจตามกฎของกรอบ ที่เหลือตรวจเหมือนเดิม" />}
-        columns={[
-          { id: "carrier", label: "สายเรือ", isRowHeader: true, className: "whitespace-nowrap font-medium", render: form => <span className="grid">
-            {form.carrier}
-            {form.sample && <span className="text-[11px] font-normal text-muted" title={`${form.sample.si}\n${form.sample.bl}`}>
-              สอนจากงาน {form.sample.si.split("/").slice(0, 2).join(" · ")}</span>}
-          </span> },
-          { id: "keywords", label: "คำที่ใช้จำ BL", render: form => form.keywords.length ? <span className="flex flex-wrap gap-1">
-            {form.keywords.map(keyword => <Chip key={keyword} size="sm" variant="soft">{keyword}</Chip>)}</span> :
-            <span className="text-xs text-muted">จากชื่อสายเรือ</span> },
-          { id: "regions", label: "กรอบและกฎ", className: "text-xs text-muted", render: form => form.regions?.length ?
-            <span className="grid gap-0.5">{form.regions.map(region => <span key={region.id}>
-              <span className="font-medium text-foreground">{region.label}</span> ({region.si ? "SI" : ""}{region.si && region.bl ? "↔" : ""}{region.bl ? "BL" : ""}):{" "}
-              {region.rules.map(rule => TemplateRules.describe(rule)).join(" · ")}</span>)}</span> :
-            `ฟอร์มแบบเดิม: กรอบ BL ${Object.keys(form.boxes).length} หัวข้อ (ยังไม่มีกฎ ตรวจแบบเดิม)` },
-          { id: "updated", label: "แก้ล่าสุด", className: "whitespace-nowrap text-xs text-muted",
-            render: form => form.updatedAt ? new Date(form.updatedAt).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }) : "-" },
-          ...(isAdmin ? [{ id: "actions", label: "จัดการ", hideHeader: true, render: (form: BlFormModel) => <span className="flex justify-end gap-1">
-            <Button size="sm" variant="ghost" onPress={() => this.open(form)}>
-              <Pencil size={14} aria-hidden="true" />แก้</Button>
-            <Button size="sm" variant="ghost" isIconOnly aria-label={`แก้แม่แบบ ${form.carrier} ด้วยไฟล์ตัวอย่างอื่น`}
-              onPress={() => this.open(form, true)}><FolderOpen size={14} aria-hidden="true" /></Button>
-            <Button size="sm" variant="ghost" isIconOnly aria-label={`ลบแม่แบบ ${form.carrier}`}
-              onPress={() => this.setState({ deleteTarget: form })}><Trash2 size={14} aria-hidden="true" /></Button>
-          </span> }] : []),
-        ]} />
-    </Card>;
+    if (loading) {
+      return <div aria-busy="true" aria-label="กำลังโหลด" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {[0, 1, 2].map(index => <div key={index} className="panel grid gap-4 p-5">
+          <div className="flex items-center gap-3">
+            <div className="size-11 animate-pulse rounded-xl bg-surface-tertiary" />
+            <div className="grid flex-1 gap-2"><div className="h-4 w-1/2 animate-pulse rounded bg-surface-tertiary" /><div className="h-3 w-3/4 animate-pulse rounded bg-surface-secondary" /></div>
+          </div>
+          <div className="h-14 animate-pulse rounded-xl bg-surface-secondary" />
+          <div className="h-3 w-1/3 animate-pulse rounded bg-surface-secondary" />
+        </div>)}
+      </div>;
+    }
+    if (!forms.length) {
+      return <div className="panel">
+        <EmptyState icon={<span className="grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent"><ScanText size={26} strokeWidth={1.75} /></span>}
+          title="ยังไม่มีแม่แบบสายเรือ"
+          description="สายที่ยังไม่มีแม่แบบ ระบบจะเดาช่องจากชื่อหัวข้อเอง สอนแม่แบบเพื่อให้ตรวจตามกรอบและกฎที่กำหนด"
+          action={isAdmin ? <Button className="mt-2" variant="primary" onPress={() => this.open(null)}><FileUp size={15} aria-hidden="true" />สอนแม่แบบแรก</Button> : undefined} />
+      </div>;
+    }
+    const visible = this.visibleForms();
+    return <div className="grid gap-4">
+      {this.renderToolbar()}
+      {visible.length
+        ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{visible.map(form => this.renderCard(form))}</div>
+        : <div className="panel"><EmptyState icon={<SearchX size={22} />} title="ไม่พบสายเรือที่ตรงกัน" description="ลองเปลี่ยนคำค้นหาหรือตัวกรอง" /></div>}
+    </div>;
   }
 
   private renderLibrary(picking: Picking) {
@@ -308,32 +458,40 @@ export default class FormsPage extends Component<object, FormsPageState> {
     const { editing, loading, forms, deleteTarget, deleting, isAdmin } = this.state;
     return <main className={`mx-auto grid w-full gap-6 px-4 pb-12 pt-10 sm:px-6 ${editing ? "max-w-[120rem]" : "max-w-6xl"}`}>
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div className="grid gap-1">
+          {!editing && <p className="eyebrow">Carrier templates</p>}
           <h1 className="page-title">{editing ? `${editing.form ? "แก้" : "สอน"}แม่แบบสายเรือ${editing.form ? ` ${editing.form.carrier}` : ""}` : "แม่แบบสายเรือ"}</h1>
-          <p className="page-subtitle">{editing ? `คลุมกรอบบน ${editing.si.name} และ ${editing.bl.name}` :
-            "สอนครั้งเดียวต่อสายเรือ: คลุมค่าบน SI และ BL ตัวอย่าง แล้วตั้งกฎของแต่ละกรอบ BL สายนั้นครั้งต่อไประบบจะตรวจตามนี้เท่านั้น"}</p>
+          <p className="page-subtitle max-w-xl">{editing ? `คลุมกรอบบน ${editing.si.name} และ ${editing.bl.name}` :
+            "สอนครั้งเดียวต่อสายเรือ แล้วระบบจะตรวจ BL ของสายนั้นตามกรอบและกฎที่ตั้งไว้"}</p>
         </div>
         {!editing && <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onPress={() => void this.refresh()} isDisabled={loading}>
-            <RefreshCw size={14} aria-hidden="true" className={loading ? "animate-spin" : ""} /> รีเฟรช
-          </Button>
-          <Link href="/misreads" className="text-sm">รายงานระบบพลาด</Link>
-          <Button size="sm" variant="outline" onPress={this.export} isDisabled={!forms.length}>
-            <Download size={14} aria-hidden="true" /> ส่งออก forms.json
-          </Button>
-          {isAdmin && <>
-            <input ref={this.importInput} type="file" accept="application/json,.json" className="hidden" aria-hidden="true" tabIndex={-1}
-              onChange={event => void this.import(event.target.files)} />
-            <Button size="sm" variant="outline" isPending={this.state.importing} onPress={() => this.importInput.current?.click()}>
-              <Upload size={14} aria-hidden="true" /> นำเข้า forms.json
+          <div className="flex items-center gap-0.5 rounded-xl bg-surface/80 p-1 ring-1 ring-separator">
+            <Button size="sm" variant="ghost" aria-label="รีเฟรช" isIconOnly onPress={() => void this.refresh()} isDisabled={loading}>
+              <RefreshCw size={15} aria-hidden="true" className={loading ? "animate-spin" : ""} />
             </Button>
-          </>}
-          {isAdmin && <Button size="sm" variant="primary" onPress={() => this.open(null)}>
-            <FileUp size={14} aria-hidden="true" /> สอนแม่แบบสายเรือใหม่
-          </Button>}
+            <Button size="sm" variant="ghost" onPress={this.export} isDisabled={!forms.length}>
+              <Download size={15} aria-hidden="true" /> ส่งออก
+            </Button>
+            {isAdmin && <>
+              <input ref={this.importInput} type="file" accept="application/json,.json" className="hidden" aria-hidden="true" tabIndex={-1}
+                onChange={event => void this.import(event.target.files)} />
+              <Button size="sm" variant="ghost" isPending={this.state.importing} onPress={() => this.importInput.current?.click()}>
+                <Upload size={15} aria-hidden="true" /> นำเข้า
+              </Button>
+            </>}
+            <Link href="/misreads" className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted no-underline hover:bg-default hover:text-foreground">
+              <AlertTriangle size={15} aria-hidden="true" /> รายงานระบบพลาด
+            </Link>
+          </div>
+          {isAdmin
+            ? <Button variant="primary" onPress={() => this.open(null)}>
+                <FileUp size={16} aria-hidden="true" /> สอนแม่แบบใหม่
+              </Button>
+            : <span className="flex items-center gap-1.5 rounded-xl bg-surface-secondary px-3 py-2 text-xs text-muted ring-1 ring-separator">
+                <Lock size={13} aria-hidden="true" /> เฉพาะผู้ดูแลระบบแก้ไขได้
+              </span>}
         </div>}
       </header>
-      {!editing && !isAdmin && <p className="text-sm text-muted">เฉพาะผู้ดูแลระบบสอนหรือแก้แม่แบบได้</p>}
       {editing ? <CarrierTemplateEditor key={`${editing.si.name}-${editing.bl.name}-${editing.form?.id ?? "new"}`} siFile={editing.si} blFile={editing.bl}
         pages={editing.pages} form={editing.form} sample={editing.sample} onSaved={this.saved} onCancel={() => this.setState({ editing: null })} /> : this.renderList()}
       {this.renderPicking()}

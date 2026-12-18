@@ -29,6 +29,24 @@ describe("OcrBoxes", () => {
     expect(OcrBoxes.replace(page, { ...box, page: 2 }, [{ text: "PENANG,MALAYSIA,THAILAND", rect: box.rect }])).toBe(page);
   });
 
+  it("keeps the page's word when the box reads the same spot as no more letters, however different", () => {
+    // The page read the figures right; the cut-out box read the same seven characters as letters.
+    const page = scan([word("G.W.", 0.11, 0.305), word("44,544.00", 0.15, 0.305)]);
+    const misread = [{ text: "G.W.", rect: { x: 0.11, y: 0.305, width: 0.03, height: 0.01 } },
+      { text: "AA", rect: { x: 0.15, y: 0.305, width: 0.02, height: 0.01 } }, { text: "BAA", rect: { x: 0.175, y: 0.305, width: 0.025, height: 0.01 } },
+      { text: "AN", rect: { x: 0.205, y: 0.305, width: 0.015, height: 0.01 } }];
+    expect(OcrBoxes.replace(page, box, misread)).toBe(page);
+    expect(OcrBoxes.replace(scan([word("SAMPLE", 0.11, 0.305)]), box, [{ text: "SAMPIE", rect: { x: 0.11, y: 0.305, width: 0.048, height: 0.01 } }]).textItems
+      ?.map(item => item.text)).toEqual(["SAMPLE"]);
+  });
+
+  it("adds what the box found where the page read nothing, and keeps the page's words elsewhere in the box", () => {
+    const page = scan([word("SAMPLE", 0.11, 0.305), word("A", 0.25, 0.305)]);
+    const fixed = OcrBoxes.replace(page, box, [{ text: "SAMPIE", rect: { x: 0.11, y: 0.305, width: 0.048, height: 0.01 } },
+      { text: "TRADING,CO", rect: { x: 0.2, y: 0.305, width: 0.08, height: 0.01 } }, { text: "LTD", rect: { x: 0.3, y: 0.305, width: 0.024, height: 0.01 } }]);
+    expect(fixed.textItems?.map(item => item.text)).toEqual(["SAMPLE", "TRADING,CO", "LTD"]);
+  });
+
   it("re-reads only the template's boxes on scanned pages", () => {
     const form: TaughtBlForm = { carrier: "SAMPLE LINE", keywords: ["SAMPLE LINE CO"], page: 1, boxes: {}, regions: [
       { id: "p", label: "Port of loading", si: { ...box.rect, page: 1 }, bl: { ...box.rect, page: 1 }, rules: [{ kind: "same", ignore: {} }] }] };

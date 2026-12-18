@@ -105,7 +105,12 @@ export class SiFieldExtractorService {
     const center = (segment: Segment) => (segment.y + segment.bottom) / 2;
     const height = label.bottom - label.y;
     const sameRow = (segment: Segment) => segment.page === label.page && Math.abs(center(segment) - center(label)) < height / 2;
-    const nextLabel = Math.min(1, ...doc.labels.filter(other => other !== label && sameRow(other) && other.x > label.x).map(other => other.x));
+    // A value that starts with a word of its own heading ("FREIGHT TERM :" | "FREIGHT COLLECT") reads like a
+    // heading of that field, but one field's box never ends at a heading of the same field.
+    const field = SI_BL_FIELDS.find(candidate => candidate.si.labels.some(name => SiFieldExtractorService.matches(label, name, candidate.si.exact)));
+    const sameField = (other: Segment) => Boolean(field?.si.labels.some(name => SiFieldExtractorService.matches(other, name, field.si.exact)));
+    const nextLabel = Math.min(1, ...doc.labels.filter(other => other !== label && sameRow(other) && other.x > label.x && !sameField(other))
+      .map(other => other.x));
     const right = doc.segments.filter(segment => sameRow(segment) && segment !== label &&
       segment.x >= label.right - 0.005 && segment.x < nextLabel).sort((a, b) => a.x - b.x);
     if (right.length) return SiFieldExtractorService.value(right.map(segment => segment.run), label.page);

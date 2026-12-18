@@ -215,8 +215,46 @@ export class BlFieldExtractorService {
     // Right-aligned figures ("203,360.000 KGS" under "Gross Weight (KGS)") may start left of
     // the title, so a segment whose middle is inside the box belongs to it too.
     const inColumn = (segment: Segment) => (segment.x >= left || (segment.x + segment.right) / 2 >= label.x) && segment.x < right;
-    return doc.segments.filter(segment => segment.page === label.page && !doc.headings.has(segment) &&
+    let content = doc.segments.filter(segment => segment.page === label.page && !doc.headings.has(segment) &&
       inColumn(segment) && segment.y > top && segment.y < bottom - 0.001);
+    // A party box (shipper / consignee / notify) ends at the next party's title printed in its column,
+    // even when OCR ran that title into noise and it was not recognised as a heading (OEC: "CONSIGNEE (1h 51.1 …").
+    if (BlFieldExtractorService.isParty(label.text)) {
+      const next = content.filter(segment => Math.abs(segment.x - label.x) < 0.015 && BlFieldExtractorService.isParty(segment.text, label.text))
+        .sort((a, b) => a.y - b.y)[0];
+      if (next) content = content.filter(segment => segment.y < next.y - 0.001);
+    }
+    // A party's name and address is one left-aligned column: lines starting well right of it belong to
+    // the box beside it, whose title OCR may have missed (CMA's "SEA WAYBILL", page and B/L numbers
+    // beside the shipper's address; KMTC's logo).
+    return BlFieldExtractorService.isParty(label.text) ? BlFieldExtractorService.ownColumn(content, label) : content;
+  }
+
+  private static readonly PARTY_LABELS = ["SHIPPER", "CONSIGNOR", "CONSIGNEE", "NOTIFY"];
+
+  /** The text starts with a party box title (other than `besides`'s): "CONSIGNEE", "NOTIFY PARTY". */
+  private static isParty(text: string, besides?: string): boolean {
+    const word = (value: string) => DocLayoutService.normalize(value).split(" ").find(Boolean) ?? "";
+    const first = word(text);
+    const own = besides === undefined ? null : word(besides);
+    return BlFieldExtractorService.PARTY_LABELS.some(key => first === key && key !== own);
+  }
+
+  /** Segments of the label's column: those starting at or just right of where the column's lines end. */
+  private static ownColumn(segments: Segment[], label: Segment): Segment[] {
+    const kept = segments.filter(segment => segment.x < label.x + 0.05);
+    if (!kept.length) return segments;
+    let edge = Math.max(label.right, ...kept.map(segment => segment.right));
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const segment of segments) {
+        if (kept.includes(segment) || segment.x > edge + 0.03) continue;
+        kept.push(segment);
+        edge = Math.max(edge, segment.right);
+        grew = true;
+      }
+    }
+    return segments.filter(segment => kept.includes(segment));
   }
 
   /** The text inside the box under a title. */

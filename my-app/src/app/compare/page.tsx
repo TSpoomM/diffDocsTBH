@@ -745,7 +745,7 @@ class ComparePage extends Component<object, ComparePageState> {
     const ready = Boolean(mainFile && otherFile);
     const picked = Number(Boolean(mainFile)) + Number(Boolean(otherFile));
     return <main className="w-full">
-      <section aria-labelledby="compare-title" className="flex flex-col bg-surface xl:h-[calc(100dvh-3.5rem)]">
+      <section aria-labelledby="compare-title" className="flex flex-col bg-surface xl:h-[calc(100dvh-var(--nav-h))]">
         <header className="grid justify-items-center gap-3 border-b border-separator px-4 py-4 text-center">
           <div className="grid justify-items-center gap-1">
             <h1 id="compare-title" className="page-title">เปรียบเทียบ SI กับ BL</h1>

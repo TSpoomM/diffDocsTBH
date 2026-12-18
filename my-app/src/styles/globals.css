@@ -57,6 +57,8 @@
 }
 
 html {
+  /* Height of the sticky top bar; full-height pages subtract it. */
+  --nav-h: 4.5rem;
   font-size: 15px;
   scrollbar-gutter: stable;
 }
@@ -68,19 +70,42 @@ body {
   font-family: var(--font-sans);
   font-feature-settings: "cv11", "ss01";
   text-rendering: optimizeLegibility;
+  /* A soft green aurora behind every page; fixed so it doesn't scroll with long tables. */
+  background-image:
+    radial-gradient(60rem 36rem at 100% -10%, var(--aurora-1), transparent 60%),
+    radial-gradient(48rem 32rem at -10% 110%, var(--aurora-2), transparent 60%);
+  background-attachment: fixed;
 }
 
 ::selection {
   background: color-mix(in oklab, var(--accent) 22%, transparent);
 }
 
+/* Thin, green-tinted scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--accent) 28%, transparent) transparent;
+}
+
 /* A page title and the line under it, shared by every page. */
 .page-title {
-  font-size: 1.5rem;
-  line-height: 2rem;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-size: 1.75rem;
+  line-height: 2.25rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
   color: var(--foreground);
+  background: linear-gradient(120deg, var(--foreground) 30%, var(--accent) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Gradient text, for brand names and hero headlines. */
+.text-gradient {
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 .page-subtitle {
@@ -95,17 +120,19 @@ body {
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--accent);
 }
 
-/* A plain panel: white surface, hairline border, barely-there shadow. */
+/* A glassy panel: near-white surface, hairline border, soft green-tinted depth. */
 .panel {
   border: 1px solid var(--separator);
-  border-radius: 0.75rem;
-  background: var(--surface);
+  border-radius: 1rem;
+  background: color-mix(in oklab, var(--surface) 88%, transparent);
+  backdrop-filter: blur(12px) saturate(140%);
   box-shadow: var(--panel-shadow);
+  transition: box-shadow 0.2s, border-color 0.2s;
 }
 
 [data-slot="select-popover"] {
@@ -191,26 +218,30 @@ body {
   --radius: 0.375rem;
   --field-radius: 0.5rem;
 
-  --background: #f8f8f7;
-  --foreground: #18181b;
+  --background: #f3f9f5;
+  --foreground: #0d1f16;
   --surface: #ffffff;
-  --surface-foreground: #18181b;
-  --surface-secondary: #f4f4f5;
-  --surface-secondary-foreground: #27272a;
-  --surface-tertiary: #ececee;
-  --surface-tertiary-foreground: #27272a;
+  --surface-foreground: #0d1f16;
+  --surface-secondary: #f0f7f3;
+  --surface-secondary-foreground: #1f3329;
+  --surface-tertiary: #e3efe8;
+  --surface-tertiary-foreground: #1f3329;
   --overlay: #ffffff;
-  --overlay-foreground: #18181b;
-  --muted: #71717a;
-  --default: #f4f4f5;
-  --default-foreground: #27272a;
-  --default-hover: #e9e9ec;
-  --accent: #0b7a4b;
+  --overlay-foreground: #0d1f16;
+  --muted: #5b7066;
+  --default: #edf5f0;
+  --default-foreground: #1f3329;
+  --default-hover: #dfede5;
+  --accent: #059669;
   --accent-foreground: #ffffff;
-  --accent-hover: #086340;
-  --accent-soft: #eaf6ef;
-  --accent-soft-foreground: #0b6a42;
-  --accent-soft-hover: #dcefe4;
+  --accent-hover: #047857;
+  --accent-soft: #e4f7ed;
+  --accent-soft-foreground: #047857;
+  --accent-soft-hover: #d0f0df;
+  --accent-gradient: linear-gradient(135deg, #10b981 0%, #059669 55%, #0d9488 100%);
+  --accent-glow: 0 6px 20px -6px rgb(5 150 105 / 0.55);
+  --aurora-1: rgb(16 185 129 / 0.13);
+  --aurora-2: rgb(20 184 166 / 0.10);
   --success: #15803d;
   --success-foreground: #ffffff;
   --success-hover: #116a32;
@@ -224,50 +255,54 @@ body {
   --danger-hover: #a12b25;
   --danger-soft: #fdf0ef;
   --field-background: #ffffff;
-  --field-foreground: #18181b;
-  --field-placeholder: #a1a1aa;
-  --field-border: #e4e4e7;
-  --field-border-hover: #d4d4d8;
-  --field-border-focus: #0b7a4b;
+  --field-foreground: #0d1f16;
+  --field-placeholder: #9aaba2;
+  --field-border: #d9e7df;
+  --field-border-hover: #b9d4c5;
+  --field-border-focus: #10b981;
   --field-border-width: 1px;
-  --field-shadow: 0 1px 2px 0 rgb(24 24 27 / 0.04);
-  --surface-shadow: 0 1px 2px 0 rgb(24 24 27 / 0.04);
-  --overlay-shadow: 0 0 0 1px rgb(24 24 27 / 0.06), 0 12px 32px -8px rgb(24 24 27 / 0.18);
-  --panel-shadow: 0 1px 2px 0 rgb(24 24 27 / 0.04);
-  --separator: #e7e7ea;
-  --focus: #0b7a4b;
-  --link: #0b7a4b;
-  --sidebar: #18181b;
+  --field-shadow: 0 1px 2px 0 rgb(6 78 59 / 0.05);
+  --surface-shadow: 0 1px 2px 0 rgb(6 78 59 / 0.05);
+  --overlay-shadow: 0 0 0 1px rgb(6 78 59 / 0.06), 0 20px 48px -12px rgb(6 78 59 / 0.25);
+  --panel-shadow: 0 1px 2px 0 rgb(6 78 59 / 0.04), 0 10px 30px -14px rgb(6 78 59 / 0.18);
+  --separator: #e0ece5;
+  --focus: #10b981;
+  --link: #047857;
+  --sidebar: #0d1f16;
   --sidebar-foreground: #fafafa;
   --sidebar-muted: #a1a1aa;
   --sidebar-hover: rgba(255, 255, 255, 0.06);
   --sidebar-active: #ffffff;
-  --sidebar-active-foreground: #18181b;
+  --sidebar-active-foreground: #0d1f16;
   --sidebar-border: rgba(255, 255, 255, 0.1);
 }
 
 .dark,
 [data-theme="dark"] {
-  --background: #0b0b0c;
-  --foreground: #f4f4f5;
-  --surface: #131315;
-  --surface-foreground: #f4f4f5;
-  --surface-secondary: #1a1a1d;
-  --surface-secondary-foreground: #e4e4e7;
-  --surface-tertiary: #232327;
-  --surface-tertiary-foreground: #e4e4e7;
-  --overlay: #18181b;
-  --overlay-foreground: #f4f4f5;
-  --muted: #a1a1aa;
-  --default: #1f1f23;
-  --default-foreground: #e4e4e7;
-  --default-hover: #29292e;
-  --accent: #3ecf8e;
-  --accent-foreground: #04140c;
-  --accent-hover: #5fdca3;
-  --accent-soft: #10291e;
-  --accent-soft-foreground: #6ee7b0;
-  --accent-soft-hover: #153526;
+  --background: #050f0a;
+  --foreground: #ecf7f1;
+  --surface: #0b1912;
+  --surface-foreground: #ecf7f1;
+  --surface-secondary: #102119;
+  --surface-secondary-foreground: #d5e8de;
+  --surface-tertiary: #162b21;
+  --surface-tertiary-foreground: #d5e8de;
+  --overlay: #0e1e16;
+  --overlay-foreground: #ecf7f1;
+  --muted: #8fa89b;
+  --default: #13261c;
+  --default-foreground: #d5e8de;
+  --default-hover: #1a3125;
+  --accent: #34d399;
+  --accent-foreground: #03140c;
+  --accent-hover: #6ee7b7;
+  --accent-soft: #0e2a1e;
+  --accent-soft-foreground: #6ee7b7;
+  --accent-soft-hover: #133626;
+  --accent-gradient: linear-gradient(135deg, #6ee7b7 0%, #34d399 50%, #2dd4bf 100%);
+  --accent-glow: 0 6px 24px -6px rgb(52 211 153 / 0.45);
+  --aurora-1: rgb(16 185 129 / 0.12);
+  --aurora-2: rgb(20 184 166 / 0.08);
   --success: #4ade80;
   --success-foreground: #04140a;
   --success-hover: #6ee79a;
@@ -280,26 +315,26 @@ body {
   --danger-foreground: #240806;
   --danger-hover: #f49a92;
   --danger-soft: #311614;
-  --field-background: #131315;
-  --field-foreground: #f4f4f5;
-  --field-placeholder: #71717a;
-  --field-border: #2a2a2f;
-  --field-border-hover: #3a3a40;
-  --field-border-focus: #3ecf8e;
+  --field-background: #0b1912;
+  --field-foreground: #ecf7f1;
+  --field-placeholder: #5f7a6c;
+  --field-border: #1e3529;
+  --field-border-hover: #2a4738;
+  --field-border-focus: #34d399;
   --field-border-width: 1px;
   --field-shadow: none;
   --surface-shadow: none;
   --overlay-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 16px 40px -8px rgb(0 0 0 / 0.6);
-  --panel-shadow: none;
-  --separator: #26262a;
-  --focus: #3ecf8e;
-  --link: #6ee7b0;
-  --sidebar: #0b0b0c;
-  --sidebar-foreground: #f4f4f5;
-  --sidebar-muted: #a1a1aa;
+  --panel-shadow: 0 0 0 1px rgb(52 211 153 / 0.03), 0 12px 32px -16px rgb(0 0 0 / 0.6);
+  --separator: #1a2f24;
+  --focus: #34d399;
+  --link: #6ee7b7;
+  --sidebar: #050f0a;
+  --sidebar-foreground: #ecf7f1;
+  --sidebar-muted: #8fa89b;
   --sidebar-hover: rgba(255, 255, 255, 0.05);
-  --sidebar-active: #f4f4f5;
-  --sidebar-active-foreground: #0b0b0c;
+  --sidebar-active: #ecf7f1;
+  --sidebar-active-foreground: #050f0a;
   --sidebar-border: rgba(255, 255, 255, 0.08);
 }
 
@@ -317,13 +352,77 @@ body {
  * and form fields that are white with a hairline border instead of a grey fill.
  * In the components layer so Tailwind classes on an element still win.
  */
+@keyframes float-blob {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(3%, -4%, 0) scale(1.06); }
+  66% { transform: translate3d(-3%, 3%, 0) scale(0.96); }
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.animate-float-blob { animation: float-blob 18s ease-in-out infinite; }
+.animate-fade-up { animation: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-blob,
+  .animate-fade-up {
+    animation: none;
+  }
+}
+
 @layer components {
   .button {
-    border-radius: 0.5rem;
+    border-radius: 0.625rem;
+  }
+
+  /* Primary: an emerald gradient that lifts slightly and glows on hover. */
+  .button--primary {
+    background-image: var(--accent-gradient);
+    box-shadow: var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.18);
+    transition:
+      transform 150ms ease,
+      box-shadow 150ms ease,
+      filter 150ms ease;
+  }
+
+  .button--primary:hover,
+  .button--primary[data-hovered="true"] {
+    filter: brightness(1.05) saturate(1.1);
+    box-shadow: 0 10px 28px -8px color-mix(in oklab, var(--accent) 70%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.2);
+  }
+
+  .button--primary[data-pressed="true"] {
+    transform: scale(0.98);
+  }
+
+  .card,
+  .modal__dialog {
+    border-radius: 1.25rem;
+  }
+
+  .card {
+    box-shadow: var(--panel-shadow);
+  }
+
+  /* Every field gets a soft green halo when it has focus. */
+  .input-group:focus-within,
+  .select__trigger[data-focus-visible="true"],
+  .autocomplete__trigger:focus-within,
+  .textarea:focus,
+  .date-input-group:focus-within {
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--focus) 16%, transparent);
   }
 
   .button--sm {
-    border-radius: 0.4375rem;
+    border-radius: 0.5rem;
   }
 
   .button--outline {

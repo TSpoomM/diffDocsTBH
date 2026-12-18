@@ -6,6 +6,7 @@ import { BlForms } from "./blForms";
 import { CarrierTemplateService } from "./carrierTemplate.service";
 import { TemplateDraft } from "./templateDraft";
 import { SiBlComparerService } from "./siBlComparer.service";
+import { SI_BL_FIELDS } from "./siBlFields";
 import { TemplateBoxes } from "./templateBoxes";
 import { TemplateRules } from "./templateRules";
 
@@ -203,12 +204,15 @@ describe("a comparison by a carrier template", () => {
     expect(result.checks.some(check => check.id === "notify")).toBe(false);
   });
 
-  it("keeps the edit sheets' other rules, and the fields no region covers", () => {
+  it("compares only the drawn boxes, and keeps the checks of the whole BL", () => {
     const profile = { requiredPhrases: [], blForms: [template] };
     const full = new SiBlComparerService().compare(si, bl("SAMPLE IMPORT LLC"), profile, false).checks.map(check => check.id);
     const ids = compare("SAMPLE IMPORT LLC").checks.map(check => check.id);
     expect(full).toContain("notify");
-    expect(ids).toEqual([...ids.filter(id => id.startsWith("tpl:")), ...full.filter(id => id !== "notify")]);
+    const fields = new Set(SI_BL_FIELDS.map(field => field.id));
+    expect(full.some(id => id !== "notify" && fields.has(id))).toBe(true);
+    expect(ids).toEqual([...ids.filter(id => id.startsWith("tpl:")),
+      ...full.filter(id => !fields.has(id) && !["marks", "description", "goods"].includes(id))]);
   });
 
   it("maps a region's name to its field", () => {
@@ -392,5 +396,20 @@ describe("TemplateDraft: a first template from a sample pair", () => {
   it("splits rects into columns and keeps the one the value starts in", () => {
     const rect = (x: number) => ({ x, y: 0.2, width: 0.1, height: 0.01 });
     expect(TemplateDraft.column([rect(0.05), rect(0.6), rect(0.12)])).toEqual([rect(0.05), rect(0.12)]);
+  });
+});
+
+describe("an SI box over the letterhead picture", () => {
+  const box = { x: 0.05, y: 0.02, width: 0.3, height: 0.1, page: 1 };
+  const region = (label: string): TemplateRegion => ({ id: "r", label, si: box, bl: box, rules: [{ kind: "same" }] });
+
+  it("reads the shipper's default address when the SI box has no text", () => {
+    const read = TemplateRules.siDefault(region("Shipper"), null);
+    expect(read?.value.run.text).toBe(SI_BL_FIELDS.find(field => field.id === "shipper")!.si.defaultValue);
+    expect(read?.box).toEqual({ page: 1, rect: { x: 0.05, y: 0.02, width: 0.3, height: 0.1 } });
+  });
+
+  it("keeps an empty box empty on a field with no default", () => {
+    expect(TemplateRules.siDefault(region("Consignee"), null)).toBeNull();
   });
 });

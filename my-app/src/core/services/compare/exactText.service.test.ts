@@ -117,3 +117,17 @@ describe("exact text: every character, but not where lines break", () => {
     expect(ExactTextService.kindOf("", "TEL")).toBe("added");
   });
 });
+
+describe("exact text on a scan", () => {
+  it("keeps two OCR words apart even when their boxes overlap", () => {
+    // OCR read "UTHIT" wider than its ink, so "2" starts inside it; they are still two words.
+    const ocr = DocLayoutService.run([
+      { text: "1", page: 1, x: 0.026, y: 0.06, width: 0.01, height: 0.008 },
+      { text: "SAMPLE", page: 1, x: 0.04, y: 0.06, width: 0.09, height: 0.008 },
+      { text: "2", page: 1, x: 0.1, y: 0.054, width: 0.008, height: 0.018 },
+      { text: "ROAD", page: 1, x: 0.112, y: 0.06, width: 0.03, height: 0.008 },
+    ]);
+    expect(ExactTextService.equal(box("1 SAMPLE 2 ROAD"), ocr)).toBe(true);
+    expect(ExactTextService.equal(box("1 SAMPLE2 ROAD"), ocr)).toBe(false);
+  });
+});
