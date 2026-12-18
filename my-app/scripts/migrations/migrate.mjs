@@ -50,6 +50,7 @@ const STEPS = [
   { name: "tb_misread_report", file: "./010_misread_report.sql", ready: () => tableExists("tb_misread_report") },
   { name: "tb_rule_set", file: "./011_rule_set.sql", ready: () => tableExists("tb_rule_set") },
   { name: "tb_bl_form.template", file: "./012_bl_form_template.sql", ready: () => columnExists("tb_bl_form", "template") },
+  { name: "tb_bl_form_sample", file: "./013_bl_form_sample.sql", ready: () => tableExists("tb_bl_form_sample") },
 ];
 
 /** Tables this app reads but does not own (shared with other TBH systems): reported, never created. */

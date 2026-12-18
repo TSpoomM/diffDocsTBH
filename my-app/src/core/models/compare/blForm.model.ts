@@ -75,8 +75,19 @@ export type TaughtBlForm = {
 
 export type TemplateSample = { si: string; bl: string };
 
+/** Which document of a template's sample pair. */
+export type SampleSide = "si" | "bl";
+
+/** The file names of the sample SI and BL kept with a saved template (files picked by hand when it was taught). */
+export type StoredSampleFiles = Record<SampleSide, string>;
+
 export type BlFormModel = TaughtBlForm & {
   id: number;
+  /**
+   * The sample SI and BL the template was last taught on, kept in the database (see /api/bl-forms/sample),
+   * so changing the template opens them again. Missing for templates taught before, or on sample-folder files.
+   */
+  storedFiles?: StoredSampleFiles;
   createdBy: string | null;
   updatedAt: string;
 };

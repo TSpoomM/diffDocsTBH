@@ -31,6 +31,8 @@ type CarrierTemplateEditorProps = {
   onCancel: () => void;
   /** Where the sample files came from, when from the sample folder on this machine: saved, to open them again next time. */
   sample?: TemplateSample;
+  /** The SI and BL are the ones already kept with the template: saving need not send them again. */
+  filesStored?: boolean;
 };
 
 type CarrierTemplateEditorState = {
@@ -230,7 +232,8 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
     this.setState({ saving: true });
     try {
       const form = this.props.form;
-      const saved = await blFormApiService.save(this.service.withAnchors(this.draft()), form && "id" in form ? form.id : undefined);
+      let saved = await blFormApiService.save(this.service.withAnchors(this.draft()), form && "id" in form ? form.id : undefined);
+      saved = await this.keepFiles(saved);
       Toast.success(`บันทึกแม่แบบสายเรือ ${saved.carrier} แล้ว`, { description: "BL ของสายนี้ครั้งต่อไปจะตรวจตามกรอบและกฎในแม่แบบนี้" });
       this.props.onSaved(saved);
     } catch (error) {
@@ -239,6 +242,21 @@ export class CarrierTemplateEditor extends Component<CarrierTemplateEditorProps,
       this.setState({ saving: false });
     }
   };
+
+  /**
+   * Keeps the SI and BL taught on with the saved template, so changing it later opens them again. Not for
+   * sample-folder files (those are reopened from the folder, never copied) nor files already kept. A failure
+   * here leaves the template saved: the admin is told the files will be asked for next time.
+   */
+  private async keepFiles(saved: BlFormModel): Promise<BlFormModel> {
+    if (this.props.sample || this.props.filesStored) return saved;
+    try {
+      return { ...saved, storedFiles: await blFormApiService.saveSampleFiles(saved.id, this.props.siFile, this.props.blFile) };
+    } catch (error) {
+      Toast.error(error, "เก็บไฟล์ SI / BL ตัวอย่างไว้กับแม่แบบไม่สำเร็จ (แม่แบบบันทึกแล้ว ครั้งหน้าต้องเลือกไฟล์ใหม่)");
+      return saved;
+    }
+  }
 
   /** Problems that stop saving, in the order to fix them. */
   private problems(): string[] {

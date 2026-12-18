@@ -18,11 +18,12 @@ import { downloadTextFile } from "@/lib/download";
 
 /**
  * Choosing the sample SI and BL to teach on, for a new template or for the saved one being changed: from a job
- * already on this machine (the sample folder, as on the "ทดสอบงานจริง" page) or from files picked by hand.
+ * already on this machine (the sample folder, as on the "ทดสอบงานจริง" page), from files picked by hand, or
+ * ("stored") the pair kept with the saved template the last time it was taught on files picked by hand.
  */
 type Picking = {
   form: BlFormModel | null;
-  source: "library" | "upload";
+  source: "library" | "upload" | "stored";
   si: File | null;
   bl: File | null;
   /** The chosen job ("<carrier>/<job>") and the two of its PDFs to teach on. */
@@ -76,7 +77,8 @@ type FormsPageState = {
   /** The sample jobs on this machine; empty where there are none (production, or no sample folder). */
   jobs: SampleJobModel[];
   /** The template being taught, on the sample just read. */
-  editing: { si: File; bl: File; pages: { si: OcrPageModel[]; bl: OcrPageModel[] }; form: BlFormModel | null; sample?: TemplateSample } | null;
+  editing: { si: File; bl: File; pages: { si: OcrPageModel[]; bl: OcrPageModel[] }; form: BlFormModel | null; sample?: TemplateSample;
+    filesStored?: boolean } | null;
   deleteTarget: BlFormModel | null;
   deleting: boolean;
   importing: boolean;
@@ -105,16 +107,23 @@ export default class FormsPage extends Component<object, FormsPageState> {
     return this.state.jobs.find(job => [sample.si, sample.bl].every(path => job.files.some(file => file.path === path)));
   }
 
+  /** Where to pick files when no earlier sample opens: this machine's sample folder if it has one. */
+  private pickSource(): Picking["source"] {
+    return this.state.jobs.length ? "library" : "upload";
+  }
+
   /**
-   * Starts teaching: a template taught on files of this machine's sample folder opens on them again at once
-   * (`choose` asks instead, to change the sample); otherwise the dialog asks for an SI and a BL.
+   * Starts teaching: a template opens at once on the SI and BL it was last taught on, from this machine's
+   * sample folder or else as kept with the template (`choose` asks instead, to change the sample); otherwise
+   * the dialog asks for an SI and a BL.
    */
   private open(form: BlFormModel | null, choose = false) {
-    const source = this.state.jobs.length ? "library" : "upload";
     const job = choose ? undefined : this.sampleJob(form?.sample);
+    const stored = !choose && !job && Boolean(form?.storedFiles);
+    const source = job ? "library" : stored ? "stored" : this.pickSource();
     this.setState({ picking: { form, source, si: null, bl: null, job: job ? jobKey(job) : "", siPath: job ? form!.sample!.si : "",
-      blPath: job ? form!.sample!.bl : "", status: job ? "กำลังเปิดไฟล์ตัวอย่างที่ใช้สอน..." : "", reading: false } },
-    () => { if (job) void this.start(); });
+      blPath: job ? form!.sample!.bl : "", status: job || stored ? "กำลังเปิดไฟล์ SI / BL เดิมที่ใช้สอน..." : "", reading: false } },
+    () => { if (job || stored) void this.start(); });
   }
 
   /** The jobs, the template's carrier first, so changing a template starts among that carrier's jobs. */
@@ -133,12 +142,21 @@ export default class FormsPage extends Component<object, FormsPageState> {
 
   private static ready(picking: Picking | null) {
     if (!picking) return false;
+    if (picking.source === "stored") return Boolean(picking.form?.storedFiles);
     return picking.source === "library" ? Boolean(picking.siPath && picking.blPath) : Boolean(picking.si && picking.bl);
   }
 
-  /** The chosen pair as files: fetched from this machine's sample folder, or the ones picked by hand. */
+  /** The chosen pair as files: fetched from this machine's sample folder or from the template, or the ones picked by hand. */
   private async files(picking: Picking): Promise<{ si: File; bl: File } | null> {
     if (picking.source === "upload") return picking.si && picking.bl ? { si: picking.si, bl: picking.bl } : null;
+    if (picking.source === "stored") {
+      const form = picking.form;
+      if (!form?.storedFiles) return null;
+      this.setState(({ picking: now }) => ({ picking: now && { ...now, status: "กำลังโหลดไฟล์ SI / BL เดิมของแม่แบบ..." } }));
+      const [si, bl] = await Promise.all([blFormApiService.sampleFile(form.id, "si", form.storedFiles.si),
+        blFormApiService.sampleFile(form.id, "bl", form.storedFiles.bl)]);
+      return { si, bl };
+    }
     const job = this.state.jobs.find(entry => jobKey(entry) === picking.job);
     const si = job?.files.find(file => file.path === picking.siPath);
     const bl = job?.files.find(file => file.path === picking.blPath);
@@ -165,7 +183,7 @@ export default class FormsPage extends Component<object, FormsPageState> {
     this.setState(({ picking }) => ({ picking: picking && { ...picking, [side]: file } }));
   }
 
-  /** Reads the sample pair (OCR for scans), then opens the editor on it. PDFs are not kept. */
+  /** Reads the sample pair (OCR for scans), then opens the editor on it. Files picked by hand are kept when the template is saved. */
   private start = async () => {
     const picking = this.state.picking;
     if (!picking || !FormsPage.ready(picking)) return;
@@ -179,10 +197,12 @@ export default class FormsPage extends Component<object, FormsPageState> {
       const pages = await new CompareService().readSiBl(si, bl,
         status => this.setState(({ picking: now }) => ({ picking: now && { ...now, status } })), form ? [form] : []);
       const sample = picking.source === "library" ? { si: picking.siPath, bl: picking.blPath } : undefined;
-      this.setState({ picking: null, editing: { si, bl, pages, form, sample } });
+      this.setState({ picking: null, editing: { si, bl, pages, form, sample, filesStored: picking.source === "stored" } });
     } catch (error) {
-      Toast.error(error, "อ่านไฟล์ตัวอย่างไม่สำเร็จ");
-      this.setState(({ picking: now }) => ({ picking: now && { ...now, reading: false, status: "" } }));
+      Toast.error(error, picking.source === "stored" ? "เปิดไฟล์เดิมของแม่แบบไม่สำเร็จ เลือกไฟล์ใหม่ได้" : "อ่านไฟล์ตัวอย่างไม่สำเร็จ");
+      // The kept pair could not be opened: the dialog stays, to pick files instead.
+      this.setState(({ picking: now }) => ({ picking: now && { ...now, reading: false, status: "",
+        source: now.source === "stored" ? this.pickSource() : now.source } }));
     }
   };
 
@@ -312,7 +332,10 @@ export default class FormsPage extends Component<object, FormsPageState> {
           {form.sample
             ? <p className="truncate text-xs text-muted" title={`${form.sample.si}\n${form.sample.bl}`}>
                 สอนจากงาน {form.sample.si.split("/").slice(0, 2).join(" · ")}</p>
-            : <p className="text-xs text-muted">สอนจากไฟล์ที่เลือกเอง</p>}
+            : form.storedFiles
+              ? <p className="truncate text-xs text-muted" title={`SI: ${form.storedFiles.si}\nBL: ${form.storedFiles.bl}`}>
+                  สอนจาก {form.storedFiles.si} · {form.storedFiles.bl}</p>
+              : <p className="text-xs text-muted">สอนจากไฟล์ที่เลือกเอง</p>}
         </div>
         {regions.length
           ? <Chip color="success" variant="soft">มีกฎ</Chip>
@@ -435,7 +458,8 @@ export default class FormsPage extends Component<object, FormsPageState> {
         <Button variant="primary" isDisabled={!FormsPage.ready(picking)} isPending={picking?.reading} onPress={() => void this.start()}>เริ่มสอน</Button>
       </>}>
       {picking && <div className="grid gap-3">
-        <p className="text-sm text-muted">ใช้ SI กับ BL ของงานเดียวกัน 1 คู่ ระบบเก็บแค่ตำแหน่งกรอบและกฎ ไม่เก็บไฟล์</p>
+        {picking.source === "stored" ? <p className="text-sm text-muted">เปิดไฟล์ที่ใช้สอนครั้งก่อน: SI {picking.form?.storedFiles?.si} · BL {picking.form?.storedFiles?.bl}</p> : <>
+        <p className="text-sm text-muted">ใช้ SI กับ BL ของงานเดียวกัน 1 คู่ · ไฟล์ที่เลือกเองจะเก็บไว้กับแม่แบบตอนบันทึก เพื่อเปิดอีกครั้งตอนแก้</p>
         {this.state.jobs.length > 0 && <SegmentedControl<Picking["source"]> aria-label="ที่มาของไฟล์" value={picking.source}
           onChange={source => this.setState(({ picking: now }) => ({ picking: now && { ...now, source } }))}
           options={[{ id: "library", label: "งานที่มีในเครื่อง" }, { id: "upload", label: "เลือกไฟล์เอง" }]} />}
@@ -448,6 +472,7 @@ export default class FormsPage extends Component<object, FormsPageState> {
           <FileInput aria-label="BL ตัวอย่างของสายนี้ (PDF)" accept="application/pdf,.pdf" disabled={picking.reading}
             onChange={event => this.pick("bl", (event.target as HTMLInputElement).files)} />
         </label>
+        </>}
         </>}
         {picking.status && <p className="text-xs text-muted" aria-live="polite">{picking.status}</p>}
       </div>}
@@ -493,7 +518,7 @@ export default class FormsPage extends Component<object, FormsPageState> {
         </div>}
       </header>
       {editing ? <CarrierTemplateEditor key={`${editing.si.name}-${editing.bl.name}-${editing.form?.id ?? "new"}`} siFile={editing.si} blFile={editing.bl}
-        pages={editing.pages} form={editing.form} sample={editing.sample} onSaved={this.saved} onCancel={() => this.setState({ editing: null })} /> : this.renderList()}
+        pages={editing.pages} form={editing.form} sample={editing.sample} filesStored={editing.filesStored} onSaved={this.saved} onCancel={() => this.setState({ editing: null })} /> : this.renderList()}
       {this.renderPicking()}
       <Modal isOpen={Boolean(deleteTarget)} onOpenChange={open => { if (!open) this.setState({ deleteTarget: null }); }}
         title={`ลบแม่แบบสายเรือ ${deleteTarget?.carrier ?? ""}?`}
